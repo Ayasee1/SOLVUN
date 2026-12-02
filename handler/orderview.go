@@ -118,13 +118,29 @@ func (h *OrderHandler) trackOrder(c *fiber.Ctx) error {
 		return c.Redirect("/track?error=1")
 	}
 
-	id, err := uuid.Parse(strings.TrimSpace(form.OrderID))
-	if err != nil {
-		return c.Redirect("/track?error=1")
+	email := strings.TrimSpace(form.Email)
+	reference := strings.ToLower(strings.TrimSpace(form.OrderID))
+
+	// Invoices and emails print only the first 8 characters of the order id, so
+	// the form accepts that short reference as well as the full UUID. The email
+	// on the order is always the second factor; neither value alone is enough.
+	var order *model.UserOrder
+	if id, err := uuid.Parse(reference); err == nil {
+		if found, err := h.orderRepo.FindByID(id); err == nil {
+			order = found
+		}
+	} else if isShortOrderID(reference) {
+		if matches, err := h.orderRepo.FindByIDPrefix(reference); err == nil {
+			for i := range matches {
+				if strings.EqualFold(strings.TrimSpace(matches[i].Email), email) {
+					order = &matches[i]
+					break
+				}
+			}
+		}
 	}
 
-	order, err := h.orderRepo.FindByID(id)
-	if err != nil || !strings.EqualFold(strings.TrimSpace(order.Email), strings.TrimSpace(form.Email)) {
+	if order == nil || !strings.EqualFold(strings.TrimSpace(order.Email), email) {
 		return c.Redirect("/track?error=1")
 	}
 
@@ -142,6 +158,21 @@ func (h *OrderHandler) trackOrder(c *fiber.Ctx) error {
 	}
 
 	return c.Redirect("/order/" + order.ID.String() + "?t=" + url.QueryEscape(order.AccessToken))
+}
+
+// isShortOrderID reports whether s is the 8-character reference printed on
+// invoices and emails. Restricting it to hex also keeps pattern characters out
+// of the repository prefix query.
+func isShortOrderID(s string) bool {
+	if len(s) != 8 {
+		return false
+	}
+	for _, c := range s {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 func (h *OrderHandler) orderView(order *model.UserOrder) orderPageView {

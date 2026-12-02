@@ -64,7 +64,7 @@ func Generate(order model.UserOrder) ([]byte, error) {
 	addItems(doc, order)
 	addPaymentAndShipment(doc, order)
 	addAddress(doc, order)
-	addFooter(doc)
+	addFooter(doc, order)
 
 	document, err := doc.Generate()
 	if err != nil {
@@ -186,7 +186,7 @@ func addPaymentAndShipment(doc core.Maroto, order model.UserOrder) {
 			rows = append(rows, kv{"Payment code", order.Payment.PaymentCode})
 		}
 		if order.Payment.TransactionID != "" {
-			rows = append(rows, kv{"Transaction ID", order.Payment.TransactionID})
+			rows = append(rows, kv{"Midtrans transaction ID", order.Payment.TransactionID})
 		}
 		// The paid-on line under the address already carries the settlement
 		// time, so the payment block does not repeat it here.
@@ -219,10 +219,13 @@ func addAddress(doc core.Maroto, order model.UserOrder) {
 	}
 }
 
-func addFooter(doc core.Maroto) {
+func addFooter(doc core.Maroto, order model.UserOrder) {
 	doc.AddRow(8, line.NewCol(12, divider))
 	doc.AddRow(7, text.NewCol(12, "This document is your proof of purchase.", footer))
 	doc.AddRow(5, text.NewCol(12, "Thank you for your purchase.", footer))
+	// The full id is what /track accepts; the header only shows the short
+	// reference. Printing it keeps the invoice usable for order lookup.
+	doc.AddRow(6, text.NewCol(12, "Order ID "+order.ID.String(), footerFine))
 	doc.AddRow(5, text.NewCol(12, "© Solvun — Secure payments by Midtrans", footerFine))
 }
 
