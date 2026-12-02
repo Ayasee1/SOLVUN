@@ -34,13 +34,18 @@ export type AddResult = {
   stock: number
 }
 
+export type StockSyncResult = {
+  adjusted: number
+  removed: number
+}
+
 type CartValue = {
   items: CartItem[]
   count: number
   subtotal: number
   add: (item: Omit<CartItem, 'qty'>, qty?: number) => AddResult
   setQty: (productId: number, qty: number) => void
-  syncStock: (products: StockSnapshot[]) => void
+  syncStock: (products: StockSnapshot[]) => StockSyncResult
   remove: (productId: number) => void
   clear: () => void
 }
@@ -96,8 +101,12 @@ export function CartProvider({ children }: { children: ReactNode }) {
     setItems((current) => setLineQty(current, productId, qty))
   }, [])
 
-  const syncStock = useCallback((products: StockSnapshot[]) => {
-    setItems((current) => syncCartStock(current, products).items)
+  const syncStock = useCallback((products: StockSnapshot[]): StockSyncResult => {
+    const result = syncCartStock(itemsRef.current, products)
+    if (result.items !== itemsRef.current) {
+      setItems(result.items)
+    }
+    return { adjusted: result.adjusted, removed: result.removed }
   }, [])
 
   const remove = useCallback((productId: number) => {

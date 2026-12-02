@@ -1,24 +1,38 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { ArrowLeft, ImageIcon, Minus, Plus, ShoppingBag, Trash2 } from 'lucide-react'
+import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { OrderSummary } from '@/components/checkout/order-summary'
 import { useCart } from '@/features/cart/cart-store'
-import { fetchProducts } from '@/lib/api'
+import { toStockSnapshot } from '@/features/cart/cart-rules'
+import { fetchCartProducts } from '@/lib/api'
 import { formatRupiah } from '@/lib/format'
 
 export const Route = createFileRoute('/cart')({ component: CartPage })
 
 function CartPage() {
   const { items, subtotal, count, setQty, remove, syncStock } = useCart()
+  const stockNoticeShown = useRef(false)
 
   // Refresh the stock snapshots so a bag saved yesterday cannot still offer
-  // units that sold out in the meantime.
+  // units that sold out or were hidden in the meantime.
   useEffect(() => {
     let cancelled = false
-    fetchProducts()
+    fetchCartProducts()
       .then((products) => {
-        if (!cancelled) syncStock(products)
+        if (cancelled) return
+        const result = syncStock(products.map(toStockSnapshot))
+        if (stockNoticeShown.current) return
+        if (result.removed > 0) {
+          stockNoticeShown.current = true
+          toast.info(
+            `${result.removed} ${result.removed === 1 ? 'item' : 'items'} in your bag ${result.removed === 1 ? 'is' : 'are'} no longer available and ${result.removed === 1 ? 'was' : 'were'} removed`
+          )
+        } else if (result.adjusted > 0) {
+          stockNoticeShown.current = true
+          toast.info('Some quantities were reduced to the available stock')
+        }
       })
       .catch(() => {
         // Keep the last snapshot; checkout and the server validate again.

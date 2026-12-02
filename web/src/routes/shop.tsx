@@ -157,6 +157,12 @@ function ProductPlate({
         <span className='bg-background/85 text-foreground absolute top-3 left-3 px-2 py-1 text-[9px] tracking-[0.16em] tabular-nums uppercase backdrop-blur'>
           {String(index + 1).padStart(2, '0')}
         </span>
+
+        {soldOut && (
+          <span className='bg-foreground text-background absolute top-3 right-3 px-2 py-1 text-[9px] tracking-[0.16em] uppercase'>
+            Sold out
+          </span>
+        )}
       </Link>
 
       <div className='mt-4 flex items-start justify-between gap-4 border-t pt-3'>
