@@ -344,9 +344,8 @@ func describeOrder(order *model.UserOrder) (stage int, badge, tone, headline, su
 		return 2, "Paid", "ok", "Preparing your order", "We are packing your pieces for pickup."
 	}
 
-	courier := strings.ToUpper(strings.TrimSpace(order.Courier))
 	courierNote := "Your parcel is ready for pickup."
-	if courier != "" {
+	if courier := order.CourierLabel(); courier != "" {
 		courierNote = "Your parcel is ready for pickup by " + courier + "."
 	}
 
@@ -420,8 +419,11 @@ func buildEvents(order *model.UserOrder) []orderEvent {
 			}
 		} else {
 			note := ""
-			if order.Courier != "" {
-				note = "Courier " + order.Courier + " " + order.CourierService
+			if courier := order.CourierLabel(); courier != "" {
+				note = "Courier " + courier
+				if service := order.CourierServiceLabel(); service != "" {
+					note += " " + service
+				}
 			}
 			events = append(events, orderEvent{
 				Title: shipmentLabel(order.Shipment.Status),

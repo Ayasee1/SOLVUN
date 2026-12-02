@@ -145,12 +145,8 @@ func addItems(doc core.Maroto, order model.UserOrder) {
 
 	doc.AddRow(3, line.NewCol(12, divider))
 
-	shippingLabel := "Shipping"
-	if order.Courier != "" {
-		shippingLabel = fmt.Sprintf("Shipping · %s %s", order.Courier, order.CourierService)
-	}
 	doc.AddRow(6,
-		text.NewCol(9, shippingLabel, props.Text{Size: 9, Color: mutedColor, Align: align.Right, Right: 3}),
+		text.NewCol(9, order.ShippingLabel(), props.Text{Size: 9, Color: mutedColor, Align: align.Right, Right: 3}),
 		text.NewCol(3, rupiah(order.ShippingCost), props.Text{Size: 9, Color: textColor, Align: align.Right, Right: 3}),
 	)
 	doc.AddRow(3, line.NewCol(12, hairline))

@@ -58,6 +58,60 @@ func (a Address) StreetLine() string {
 	return a.Street + ", " + a.Line2
 }
 
+// usesDevelopmentCourier reports whether the order was shipped with the flat
+// rate development provider. "flat" is not a real courier, so customer-facing
+// text must not present it as one.
+func (o UserOrder) usesDevelopmentCourier() bool {
+	return strings.EqualFold(strings.TrimSpace(o.Courier), "flat")
+}
+
+// CourierLabel is the courier name shown to customers. Real provider codes are
+// upper-cased like the courier's own branding (jne -> JNE); the development
+// provider returns "".
+func (o UserOrder) CourierLabel() string {
+	if o.usesDevelopmentCourier() {
+		return ""
+	}
+	return strings.ToUpper(strings.TrimSpace(o.Courier))
+}
+
+// CourierServiceLabel is the service shown next to the courier. Real provider
+// codes are upper-cased (reg -> REG); the flat provider keeps the configured
+// name, which is already readable (reguler -> Reguler).
+func (o UserOrder) CourierServiceLabel() string {
+	service := strings.TrimSpace(o.CourierService)
+	if service == "" {
+		return ""
+	}
+	if o.usesDevelopmentCourier() {
+		return titleCase(service)
+	}
+	return strings.ToUpper(service)
+}
+
+// CourierDisplay joins the courier and its service, or returns just the service
+// for the development provider.
+func (o UserOrder) CourierDisplay() string {
+	courier, service := o.CourierLabel(), o.CourierServiceLabel()
+	switch {
+	case courier == "":
+		return service
+	case service == "":
+		return courier
+	default:
+		return courier + " " + service
+	}
+}
+
+// ShippingLabel is the customer-facing summary used by the order page, invoice
+// and emails, e.g. "Shipping · JNE REG" or "Shipping · Reguler".
+func (o UserOrder) ShippingLabel() string {
+	if display := o.CourierDisplay(); display != "" {
+		return "Shipping · " + display
+	}
+	return "Shipping"
+}
+
 type OrderStatus string
 
 const (
