@@ -187,11 +187,6 @@ func items(order model.UserOrder) string {
 	}
 	body.WriteString(`</table>`)
 
-	shippingLabel := "Shipping"
-	if order.Courier != "" {
-		shippingLabel = fmt.Sprintf("Shipping · %s %s", order.Courier, order.CourierService)
-	}
-
 	fmt.Fprintf(&body, `
 		<table style="width:100%%;border-collapse:collapse;font-size:13px;margin-top:12px">
 			<tr>
@@ -203,7 +198,7 @@ func items(order model.UserOrder) string {
 				<td style="padding:12px 0 0;border-top:1px solid %s;text-align:right;font-size:15px;font-weight:600;color:%s">%s</td>
 			</tr>
 		</table>`,
-		colMuted, html.EscapeString(shippingLabel), colText, rupiah(order.ShippingCost),
+		colMuted, html.EscapeString(order.ShippingLabel()), colText, rupiah(order.ShippingCost),
 		colLine, colText, colLine, colText, rupiah(order.Total))
 
 	return body.String()

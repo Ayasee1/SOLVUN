@@ -470,7 +470,7 @@ const orderPageHTML = `<!doctype html>
 					</tbody>
 				</table>
 				<div class="totals">
-					<div><span>Shipping{{if .Courier}} · {{.Courier}} {{.CourierService}}{{end}}</span><span>{{rupiah .ShippingCost}}</span></div>
+					<div><span>{{.ShippingLabel}}</span><span>{{rupiah .ShippingCost}}</span></div>
 					<div class="grand"><span>Total</span><span>{{rupiah .Total}}</span></div>
 				</div>
 			</div>
@@ -504,7 +504,7 @@ const orderPageHTML = `<!doctype html>
 				<p class="label">Shipment</p>
 				{{if .Shipment}}
 				<dl class="kv">
-					<dt>Courier</dt><dd>{{if .Courier}}{{.Courier}} {{.CourierService}}{{else}}—{{end}}</dd>
+					<dt>Courier</dt><dd>{{if .CourierDisplay}}{{.CourierDisplay}}{{else}}—{{end}}</dd>
 					<dt>Waybill</dt><dd>{{if .Shipment.WaybillID}}{{.Shipment.WaybillID}}{{else}}—{{end}}</dd>
 					<dt>Status</dt><dd>{{if .ShipmentStatusLabel}}{{.ShipmentStatusLabel}}{{else}}—{{end}}</dd>
 					{{if .Shipment.TrackingID}}<dt>Tracking ID</dt><dd>{{.Shipment.TrackingID}}</dd>{{end}}
