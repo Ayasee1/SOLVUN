@@ -1,11 +1,20 @@
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react'
+import {
+  addToCart,
+  normalizeStock,
+  setLineQty,
+  syncCartStock,
+  type StockSnapshot,
+} from './cart-rules'
 
 export type CartItem = {
   product_id: number
@@ -14,14 +23,24 @@ export type CartItem = {
   qty: number
   weight_gram: number
   image?: string
+  // stock is the snapshot the cart may fill up to; the server still reserves
+  // the real stock when the order is created.
+  stock: number
+}
+
+export type AddResult = {
+  added: number
+  inCart: number
+  stock: number
 }
 
 type CartValue = {
   items: CartItem[]
   count: number
   subtotal: number
-  add: (item: Omit<CartItem, 'qty'>, qty?: number) => void
+  add: (item: Omit<CartItem, 'qty'>, qty?: number) => AddResult
   setQty: (productId: number, qty: number) => void
+  syncStock: (products: StockSnapshot[]) => void
   remove: (productId: number) => void
   clear: () => void
 }
@@ -29,50 +48,78 @@ type CartValue = {
 const STORAGE_KEY = 'golearn.cart'
 const CartContext = createContext<CartValue | null>(null)
 
+function readStoredItems(): CartItem[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw) as CartItem[]
+    if (!Array.isArray(parsed)) return []
+    // Carts saved before the stock snapshot existed load as unlimited and are
+    // corrected on the next product fetch.
+    return parsed
+      .filter((item) => typeof item?.product_id === 'number' && item.qty > 0)
+      .map((item) => ({ ...item, stock: normalizeStock(item.stock) }))
+  } catch {
+    return []
+  }
+}
+
 export function CartProvider({ children }: { children: ReactNode }) {
-  const [items, setItems] = useState<CartItem[]>(() => {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY)
-      return raw ? (JSON.parse(raw) as CartItem[]) : []
-    } catch {
-      return []
-    }
-  })
+  const [items, setItems] = useState<CartItem[]>(readStoredItems)
+
+  // Actions need the latest lines without being recreated on every render;
+  // stable callbacks also keep the stock-sync effect from looping.
+  const itemsRef = useRef(items)
+  itemsRef.current = items
 
   useEffect(() => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(items))
   }, [items])
+
+  const add = useCallback((item: Omit<CartItem, 'qty'>, qty = 1): AddResult => {
+    const stock = normalizeStock(item.stock)
+    const existing = itemsRef.current.find(
+      (line) => line.product_id === item.product_id
+    )
+    const inCart = existing?.qty ?? 0
+    const added = Math.min(
+      Math.max(0, Math.floor(qty)),
+      Math.max(stock - inCart, 0)
+    )
+
+    setItems((current) => addToCart(current, item, qty).items)
+
+    return { added, inCart: inCart + added, stock }
+  }, [])
+
+  const setQty = useCallback((productId: number, qty: number) => {
+    setItems((current) => setLineQty(current, productId, qty))
+  }, [])
+
+  const syncStock = useCallback((products: StockSnapshot[]) => {
+    setItems((current) => syncCartStock(current, products).items)
+  }, [])
+
+  const remove = useCallback((productId: number) => {
+    setItems((current) =>
+      current.filter((item) => item.product_id !== productId)
+    )
+  }, [])
+
+  const clear = useCallback(() => setItems([]), [])
 
   const value = useMemo<CartValue>(
     () => ({
       items,
       count: items.reduce((sum, item) => sum + item.qty, 0),
       subtotal: items.reduce((sum, item) => sum + item.price * item.qty, 0),
-      add: (item, qty = 1) =>
-        setItems((current) => {
-          const existing = current.find((i) => i.product_id === item.product_id)
-          if (existing) {
-            return current.map((i) =>
-              i.product_id === item.product_id ? { ...i, qty: i.qty + qty } : i
-            )
-          }
-          return [...current, { ...item, qty }]
-        }),
-      setQty: (productId, qty) =>
-        setItems((current) =>
-          qty <= 0
-            ? current.filter((i) => i.product_id !== productId)
-            : current.map((i) =>
-                i.product_id === productId ? { ...i, qty } : i
-              )
-        ),
-      remove: (productId) =>
-        setItems((current) =>
-          current.filter((i) => i.product_id !== productId)
-        ),
-      clear: () => setItems([]),
+      add,
+      setQty,
+      syncStock,
+      remove,
+      clear,
     }),
-    [items]
+    [items, add, setQty, syncStock, remove, clear]
   )
 
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>
