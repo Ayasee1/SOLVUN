@@ -31,8 +31,9 @@ import {
   type LatLon,
 } from '@/components/map-picker'
 import { useCart } from '@/features/cart/cart-store'
+import { toStockSnapshot } from '@/features/cart/cart-rules'
 import { applyPinnedPlace, type AddressField, type AutoFilledAddress, type PinnedPlace } from '@/lib/address'
-import { api, ApiError, fetchShippingRates, fetchProducts, type ShippingRate } from '@/lib/api'
+import { api, ApiError, fetchShippingRates, fetchCartProducts, type ShippingRate } from '@/lib/api'
 import { formatRupiah } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
@@ -115,6 +116,7 @@ function Checkout() {
   )
   const [filling, setFilling] = useState(false)
   const formRef = useRef<HTMLFormElement>(null)
+  const stockNoticeShown = useRef(false)
   const latestForm = useRef(form)
   latestForm.current = form
   const latestAutoFilled = useRef(autoFilled)
@@ -137,9 +139,20 @@ function Checkout() {
   // typing the whole address.
   useEffect(() => {
     let cancelled = false
-    fetchProducts()
+    fetchCartProducts()
       .then((products) => {
-        if (!cancelled) syncStock(products)
+        if (cancelled) return
+        const result = syncStock(products.map(toStockSnapshot))
+        if (stockNoticeShown.current) return
+        if (result.removed > 0) {
+          stockNoticeShown.current = true
+          toast.info(
+            `${result.removed} ${result.removed === 1 ? 'item' : 'items'} in your bag ${result.removed === 1 ? 'is' : 'are'} no longer available and ${result.removed === 1 ? 'was' : 'were'} removed`
+          )
+        } else if (result.adjusted > 0) {
+          stockNoticeShown.current = true
+          toast.info('Some quantities were reduced to the available stock')
+        }
       })
       .catch(() => {
         // The server still rejects overselling at order creation.

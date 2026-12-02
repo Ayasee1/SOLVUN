@@ -40,6 +40,9 @@ func (h *ProductHandler) SetMediaDir(dir string) {
 
 func (h *ProductHandler) GetProducts(c *fiber.Ctx) error {
 	name := c.Query("name")
+	// The cart asks for every product so it can drop lines that sold out or
+	// were hidden by an admin. The shop keeps the default view.
+	includeUnavailable := c.Query("include_unavailable") == "1"
 
 	all, err := h.repo.GetAll()
 	if err != nil {
@@ -50,7 +53,10 @@ func (h *ProductHandler) GetProducts(c *fiber.Ctx) error {
 
 	var products []model.Product
 	for _, product := range all {
-		if !product.IsAvailable {
+		// Sold-out pieces stay in the catalogue so the shop can show them with
+		// a "Sold out" badge. Only a product an admin hid while it still has
+		// stock is left out of the public list.
+		if !includeUnavailable && !product.IsAvailable && product.Stock > 0 {
 			continue
 		}
 		if name == "" || strings.Contains(strings.ToLower(product.Name), strings.ToLower(name)) {

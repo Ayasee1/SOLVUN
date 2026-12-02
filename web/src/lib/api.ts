@@ -63,6 +63,12 @@ export function fetchProducts() {
   return api.get<Product[]>('/products')
 }
 
+// fetchCartProducts includes hidden and sold-out products so the cart can
+// reconcile every line it is holding against the catalogue.
+export function fetchCartProducts() {
+  return api.get<Product[]>('/products?include_unavailable=1')
+}
+
 export function fetchProduct(id: number) {
   return api.get<Product>(`/products/${id}`)
 }

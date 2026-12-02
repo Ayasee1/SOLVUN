@@ -112,6 +112,16 @@ describe('syncCartStock', () => {
     expect(result.items.map((item) => item.product_id)).toEqual([2])
   })
 
+  it('removes lines an admin hid even when they still have stock', () => {
+    const result = syncCartStock([line(1, 5, 1), line(2, 5, 1)], [
+      { id: 1, stock: 5, available: false },
+      { id: 2, stock: 5, available: true },
+    ])
+
+    expect(result.removed).toBe(1)
+    expect(result.items.map((item) => item.product_id)).toEqual([2])
+  })
+
   it('leaves lines alone when the catalogue does not mention them', () => {
     const items = [line(9, 0, 1)]
 
