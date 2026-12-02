@@ -32,7 +32,7 @@ import {
 } from '@/components/map-picker'
 import { useCart } from '@/features/cart/cart-store'
 import { applyPinnedPlace, type AddressField, type AutoFilledAddress, type PinnedPlace } from '@/lib/address'
-import { api, ApiError, fetchShippingRates, type ShippingRate } from '@/lib/api'
+import { api, ApiError, fetchShippingRates, fetchProducts, type ShippingRate } from '@/lib/api'
 import { formatRupiah } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
@@ -95,7 +95,7 @@ const ADDRESS_LABELS: Record<AddressField, string> = {
 }
 
 function Checkout() {
-  const { items, subtotal, clear } = useCart()
+  const { items, subtotal, clear, syncStock } = useCart()
 
   // The checkout draft survives a refresh or an accidental tab reload.
   const draft = useMemo(() => readDraft(), [])
@@ -131,6 +131,23 @@ function Checkout() {
   useEffect(() => {
     writeDraft({ form, pin, autoFilled })
   }, [form, pin, autoFilled])
+
+  // The bag may have been filled hours ago. Re-read the catalogue so the
+  // customer sees an adjusted quantity here instead of a rejection after
+  // typing the whole address.
+  useEffect(() => {
+    let cancelled = false
+    fetchProducts()
+      .then((products) => {
+        if (!cancelled) syncStock(products)
+      })
+      .catch(() => {
+        // The server still rejects overselling at order creation.
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [syncStock])
 
   function set<K extends keyof Form>(field: K, value: Form[K]) {
     setForm((current) => ({ ...current, [field]: value }))
@@ -290,6 +307,14 @@ function Checkout() {
   }
 
   async function pay() {
+    const overStock = items.find((item) => item.qty > item.stock)
+    if (overStock) {
+      toast.error(
+        `Only ${overStock.stock} of ${overStock.name} left in stock. Update your bag to continue.`
+      )
+      return
+    }
+
     const found = validate()
     setErrors(found)
 

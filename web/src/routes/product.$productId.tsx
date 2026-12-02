@@ -15,7 +15,7 @@ export const Route = createFileRoute('/product/$productId')({
 function ProductDetail() {
   const { productId } = Route.useParams()
   const navigate = useNavigate()
-  const { add } = useCart()
+  const { add, items } = useCart()
 
   const [product, setProduct] = useState<Product | null>(null)
   const [related, setRelated] = useState<Product[]>([])
@@ -82,19 +82,46 @@ function ProductDetail() {
   const soldOut = current.stock <= 0
   const lowStock = !soldOut && current.stock <= 5
   const images = current.images ?? []
+  const inCart =
+    items.find((item) => item.product_id === current.id)?.qty ?? 0
+  // Units this product can still add on top of what is already in the bag.
+  const available = Math.max(current.stock - inCart, 0)
+  const atMaximum = !soldOut && available === 0
 
   function addToBag(then?: '/cart' | '/checkout') {
-    add(
+    if (available === 0) {
+      toast.info(
+        `${current.name} is already at the maximum available in your bag`
+      )
+      // "Buy now" still goes to checkout: the maximum is already in the bag.
+      if (then) void navigate({ to: then })
+      return
+    }
+
+    const wanted = Math.min(qty, available)
+    const result = add(
       {
         product_id: current.id,
         name: current.name,
         price: current.price,
         weight_gram: current.weight_gram,
         image: current.images?.[0],
+        stock: current.stock,
       },
-      qty
+      wanted
     )
-    toast.success(`${current.name} added to bag`)
+
+    if (result.added === 0) {
+      toast.info(`${current.name} is already at the maximum available`)
+      return
+    }
+    if (result.added < qty) {
+      toast.warning(
+        `Only ${current.stock} in stock — added ${result.added} to your bag`
+      )
+    } else {
+      toast.success(`${current.name} added to bag`)
+    }
     if (then) void navigate({ to: then })
   }
 
@@ -203,10 +230,17 @@ function ProductDetail() {
           <p className='text-background/50 mt-1 text-[10px] tracking-[0.14em] uppercase'>
             {soldOut
               ? 'Sold out'
-              : lowStock
-                ? `Only ${current.stock} left`
-                : 'In stock'}
+              : available === 0
+                ? 'All available in your bag'
+                : lowStock
+                  ? `Only ${available} left`
+                  : 'In stock'}
           </p>
+          {inCart > 0 && (
+            <p className='text-background/40 mt-1 text-[10px] tracking-[0.14em] uppercase'>
+              {inCart} in your bag
+            </p>
+          )}
 
           {current.description ? (
             <p className='text-background/60 mt-6 border-t border-background/15 pt-5 text-sm leading-7'>
@@ -232,9 +266,9 @@ function ProductDetail() {
               <button
                 type='button'
                 aria-label='Increase quantity'
-                disabled={qty >= current.stock}
+                disabled={qty >= available || available === 0}
                 onClick={() =>
-                  setQty((value) => Math.min(current.stock, value + 1))
+                  setQty((value) => Math.min(Math.max(available, 1), value + 1))
                 }
                 className='text-background/70 hover:text-background grid size-9 place-items-center transition-colors disabled:opacity-30'
               >
@@ -245,10 +279,14 @@ function ProductDetail() {
 
           <Button
             className='bg-background text-foreground hover:bg-background/90 mt-4 h-11 w-full rounded-none text-[10px] tracking-[0.18em] uppercase'
-            disabled={soldOut}
+            disabled={soldOut || atMaximum}
             onClick={() => addToBag('/cart')}
           >
-            {soldOut ? 'Sold out' : 'Add to bag'}
+            {soldOut
+              ? 'Sold out'
+              : atMaximum
+                ? 'All in your bag'
+                : 'Add to bag'}
           </Button>
 
           {!soldOut && (

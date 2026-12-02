@@ -86,18 +86,37 @@ function ProductPlate({
   product: Product
   index: number
 }) {
-  const { add } = useCart()
+  const { add, items } = useCart()
   const soldOut = product.stock <= 0
   const [primary, secondary] = product.images ?? []
+  const inCart = items.find((item) => item.product_id === product.id)?.qty ?? 0
+  const available = Math.max(product.stock - inCart, 0)
+  const atMaximum = !soldOut && available === 0
 
   function handleAdd() {
-    add({
-      product_id: product.id,
-      name: product.name,
-      price: product.price,
-      weight_gram: product.weight_gram,
-      image: primary,
-    })
+    if (available === 0) {
+      toast.info(
+        `${product.name} is already at the maximum available in your bag`
+      )
+      return
+    }
+
+    const result = add(
+      {
+        product_id: product.id,
+        name: product.name,
+        price: product.price,
+        weight_gram: product.weight_gram,
+        image: primary,
+        stock: product.stock,
+      },
+      1
+    )
+
+    if (result.added === 0) {
+      toast.info(`${product.name} is already at the maximum available`)
+      return
+    }
     toast.success(`${product.name} added to bag`)
   }
 
@@ -157,7 +176,7 @@ function ProductPlate({
         <button
           type='button'
           aria-label={`Add ${product.name} to bag`}
-          disabled={soldOut}
+          disabled={soldOut || atMaximum}
           onClick={handleAdd}
           className='bg-foreground text-background hover:bg-brand grid size-10 shrink-0 place-items-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-40'
         >

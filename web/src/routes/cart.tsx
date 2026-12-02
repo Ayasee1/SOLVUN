@@ -1,14 +1,32 @@
+import { useEffect } from 'react'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { ArrowLeft, ImageIcon, Minus, Plus, ShoppingBag, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { OrderSummary } from '@/components/checkout/order-summary'
 import { useCart } from '@/features/cart/cart-store'
+import { fetchProducts } from '@/lib/api'
 import { formatRupiah } from '@/lib/format'
 
 export const Route = createFileRoute('/cart')({ component: CartPage })
 
 function CartPage() {
-  const { items, subtotal, count, setQty, remove } = useCart()
+  const { items, subtotal, count, setQty, remove, syncStock } = useCart()
+
+  // Refresh the stock snapshots so a bag saved yesterday cannot still offer
+  // units that sold out in the meantime.
+  useEffect(() => {
+    let cancelled = false
+    fetchProducts()
+      .then((products) => {
+        if (!cancelled) syncStock(products)
+      })
+      .catch(() => {
+        // Keep the last snapshot; checkout and the server validate again.
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [syncStock])
 
   if (items.length === 0) {
     return (
@@ -82,6 +100,13 @@ function CartPage() {
                       <p className='text-muted-foreground mt-0.5 text-xs tabular-nums'>
                         {formatRupiah(item.price)} each
                       </p>
+                      {item.stock <= 5 && (
+                        <p className='text-muted-foreground mt-1 text-xs'>
+                          {item.qty >= item.stock
+                            ? `Only ${item.stock} available`
+                            : `${item.stock} in stock`}
+                        </p>
+                      )}
                     </div>
                     <Button
                       variant='ghost'
@@ -114,6 +139,7 @@ function CartPage() {
                         size='icon'
                         className='size-9 rounded-s-none'
                         aria-label={`Increase quantity of ${item.name}`}
+                        disabled={item.qty >= item.stock}
                         onClick={() => setQty(item.product_id, item.qty + 1)}
                       >
                         <Plus className='size-4' />
