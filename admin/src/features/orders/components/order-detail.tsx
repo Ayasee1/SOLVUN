@@ -319,7 +319,7 @@ export function OrderDetail({ orderId }: { orderId: string }) {
                       {order.payment.transaction_id && (
                         <>
                           <dt className='text-muted-foreground'>
-                            Transaction ID
+                            Midtrans transaction ID
                           </dt>
                           <dd className='font-mono text-xs'>
                             {order.payment.transaction_id}

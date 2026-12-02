@@ -3,6 +3,7 @@ package repository
 import (
 	"errors"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -65,6 +66,11 @@ type OrderRepository interface {
 	// order, so a persistent failure cannot be retried forever.
 	RecordShipmentAttempt(id uuid.UUID) error
 	FindByID(id uuid.UUID) (*model.UserOrder, error)
+	// FindByIDPrefix returns the orders whose id starts with prefix, used by the
+	// track form because invoices print only the first 8 characters. The caller
+	// must verify the customer email before revealing anything: a prefix alone
+	// is not unique.
+	FindByIDPrefix(prefix string) ([]model.UserOrder, error)
 	TransitionStatus(id uuid.UUID, from, to model.OrderStatus) (*model.UserOrder, bool, error)
 	TransitionStatusWithPayment(id uuid.UUID, from, to model.OrderStatus, info model.PaymentInfo) (*model.UserOrder, bool, error)
 	// TransitionStatusWithRefund moves an order to "to" (usually refunded) and
@@ -275,6 +281,22 @@ func (r *MemoryOrderRepository) FindByID(id uuid.UUID) (*model.UserOrder, error)
 	}
 
 	return nil, ErrOrderNotFound
+}
+
+func (r *MemoryOrderRepository) FindByIDPrefix(prefix string) ([]model.UserOrder, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	matches := make([]model.UserOrder, 0, 2)
+	for i := range r.orders {
+		if strings.HasPrefix(r.orders[i].ID.String(), prefix) {
+			matches = append(matches, r.orders[i])
+		}
+	}
+	if len(matches) == 0 {
+		return nil, ErrOrderNotFound
+	}
+	return matches, nil
 }
 
 // TransitionStatus atomically moves an order from one status to another.

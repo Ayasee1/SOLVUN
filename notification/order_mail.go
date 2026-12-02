@@ -22,6 +22,7 @@ const (
 // OrderReceivedEmail tells the customer their order exists and how to pay.
 func OrderReceivedEmail(order model.UserOrder, orderPageURL string) Message {
 	body := heading("Order received", "Order "+shortID(order.ID.String())) +
+		orderRef(order) +
 		badge("Waiting for payment", colWait, colWaitBg) +
 		divider() +
 		items(order) +
@@ -42,6 +43,7 @@ func OrderReceivedEmail(order model.UserOrder, orderPageURL string) Message {
 // OrderPaidEmail confirms the payment and lists the order details.
 func OrderPaidEmail(order model.UserOrder, orderPageURL string) Message {
 	body := heading("Payment received", "Order "+shortID(order.ID.String())) +
+		orderRef(order) +
 		badge("Paid", colOk, colOkBg) +
 		divider() +
 		items(order)
@@ -68,6 +70,7 @@ func OrderPaidEmail(order model.UserOrder, orderPageURL string) Message {
 // OrderDeliveredEmail tells the customer the parcel arrived.
 func OrderDeliveredEmail(order model.UserOrder, orderPageURL string) Message {
 	body := heading("Order delivered", "Order "+shortID(order.ID.String())) +
+		orderRef(order) +
 		badge("Delivered", colOk, colOkBg) +
 		divider() +
 		paragraph(fmt.Sprintf("Hi %s, your order has been delivered. We hope everything is great.", html.EscapeString(order.Username)))
@@ -116,6 +119,15 @@ func paragraph(text string) string {
 
 func muted(text string) string {
 	return fmt.Sprintf(`<p style="margin:0;font-size:12px;color:%s">%s</p>`, colMuted, text)
+}
+
+// orderRef prints the full order id under the heading. The heading itself shows
+// the short reference, which is also what the invoice prints; the track form
+// accepts either, but the full id is the canonical one.
+func orderRef(order model.UserOrder) string {
+	return fmt.Sprintf(
+		`<p style="margin:0 0 14px;font-size:11px;color:%s;word-break:break-all">Order ID <span style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace">%s</span></p>`,
+		colMuted, html.EscapeString(order.ID.String()))
 }
 
 func rows(pairs [][2]string) string {
@@ -225,7 +237,7 @@ func paymentRows(order model.UserOrder) [][2]string {
 		rows = append(rows, [2]string{"Store", order.Payment.Store})
 	}
 	if order.Payment.TransactionID != "" {
-		rows = append(rows, [2]string{"Transaction ID", order.Payment.TransactionID})
+		rows = append(rows, [2]string{"Midtrans transaction ID", order.Payment.TransactionID})
 	}
 	if order.Payment.SettledAt != "" {
 		rows = append(rows, [2]string{"Settled at", order.Payment.SettledAt})

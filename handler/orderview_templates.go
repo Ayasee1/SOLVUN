@@ -525,7 +525,7 @@ const orderPageHTML = `<!doctype html>
 					{{if .Payment.BillKey}}<dt>VA number</dt><dd>{{.Payment.BillKey}}</dd>{{end}}
 					{{if .Payment.PaymentCode}}<dt>Payment code</dt><dd>{{.Payment.PaymentCode}}</dd>{{end}}
 					{{if .Payment.Store}}<dt>Store</dt><dd>{{.Payment.Store}}</dd>{{end}}
-					{{if .Payment.TransactionID}}<dt>Transaction ID</dt><dd>{{.Payment.TransactionID}}</dd>{{end}}
+					{{if .Payment.TransactionID}}<dt>Midtrans transaction ID</dt><dd>{{.Payment.TransactionID}}</dd>{{end}}
 					{{if .Payment.SettledAt}}<dt>Settled at</dt><dd>{{.Payment.SettledAt}}</dd>{{end}}
 				</dl>
 			</div>
@@ -542,7 +542,7 @@ const orderPageHTML = `<!doctype html>
 		</div>
 	</div>
 
-	<p class="foot">Keep this link to follow your order. Need help? Contact us quoting Order {{short .ID.String}}.</p>
+	<p class="foot">Keep this link to follow your order. Need help? Contact us quoting Order ID {{.ID.String}}.</p>
 </div>
 
 <footer class="site-footer">
@@ -620,7 +620,7 @@ const trackPageHTML = `<!doctype html>
 			<p class="eyebrow">Delivery</p>
 			<h1>Find your order.</h1>
 		</div>
-		<p>Enter the Order ID from your confirmation email and the email address you used when ordering.</p>
+		<p>Enter the Order ID from your invoice or confirmation email — the full ID or the first 8 characters — and the email address you used when ordering.</p>
 	</div>
 
 	<div class="track-grid">
@@ -641,7 +641,7 @@ const trackPageHTML = `<!doctype html>
 			<form method="post" action="/track">
 				<div class="field">
 					<label for="order_id">Order ID</label>
-					<input id="order_id" name="order_id" placeholder="88e44b1e-b950-48aa-8b55-7dc0399de05f" required>
+					<input id="order_id" name="order_id" placeholder="4fefca15" required>
 				</div>
 				<div class="field">
 					<label for="email">Email</label>
@@ -649,7 +649,7 @@ const trackPageHTML = `<!doctype html>
 				</div>
 				<button class="btn" type="submit">Track order</button>
 			</form>
-			<p class="foot" style="text-align:left;margin-top:20px">Your Order ID is in the confirmation email. Delivery updates refresh automatically.</p>
+			<p class="foot" style="text-align:left;margin-top:20px">The first 8 characters of your Order ID are printed at the top of your invoice. Delivery updates refresh automatically.</p>
 		</div>
 	</div>
 

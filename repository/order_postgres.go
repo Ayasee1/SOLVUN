@@ -273,6 +273,36 @@ func (r *PostgresOrderRepository) FindByID(id uuid.UUID) (*model.UserOrder, erro
 	return scanOrder(r.pool.QueryRow(ctx, `SELECT `+orderColumns+` FROM orders WHERE id = $1`, id))
 }
 
+func (r *PostgresOrderRepository) FindByIDPrefix(prefix string) ([]model.UserOrder, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), queryTimeout)
+	defer cancel()
+
+	rows, err := r.pool.Query(ctx,
+		`SELECT `+orderColumns+` FROM orders
+		 WHERE left(id::text, length($1::text)) = $1
+		 ORDER BY created_at DESC LIMIT 2`, prefix)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	matches := make([]model.UserOrder, 0, 2)
+	for rows.Next() {
+		order, err := scanOrder(rows)
+		if err != nil {
+			return nil, err
+		}
+		matches = append(matches, *order)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(matches) == 0 {
+		return nil, ErrOrderNotFound
+	}
+	return matches, nil
+}
+
 // TransitionStatus only updates the row when the current status matches "from",
 // which acts as an atomic idempotency guard.
 func (r *PostgresOrderRepository) TransitionStatus(id uuid.UUID, from, to model.OrderStatus) (*model.UserOrder, bool, error) {

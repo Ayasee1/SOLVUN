@@ -855,8 +855,8 @@ func TestOrderPageAndTrack(t *testing.T) {
 		t.Fatalf("track page = %v / %d, want 200", err, resp.StatusCode)
 	}
 
-	submit := func(email string) *http.Response {
-		form := url.Values{"order_id": {created.ID.String()}, "email": {email}}
+	submit := func(orderID, email string) *http.Response {
+		form := url.Values{"order_id": {orderID}, "email": {email}}
 		req, _ := http.NewRequest(http.MethodPost, "/track", strings.NewReader(form.Encode()))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		resp, err := app.Test(req)
@@ -868,13 +868,33 @@ func TestOrderPageAndTrack(t *testing.T) {
 
 	// matching email -> redirected to the order page
 	wantLocation := "/order/" + created.ID.String() + "?t=" + url.QueryEscape(created.AccessTokenIssued)
-	if resp := submit("b@mail.com"); resp.Header.Get("Location") != wantLocation {
+	if resp := submit(created.ID.String(), "b@mail.com"); resp.Header.Get("Location") != wantLocation {
 		t.Errorf("location = %q, want the order page", resp.Header.Get("Location"))
 	}
 
+	// the 8-character reference printed on invoices and emails also works
+	if resp := submit(created.ID.String()[:8], "b@mail.com"); resp.Header.Get("Location") != wantLocation {
+		t.Errorf("short id location = %q, want the order page", resp.Header.Get("Location"))
+	}
+
+	// the short reference is case-insensitive, like the full UUID
+	if resp := submit(strings.ToUpper(created.ID.String()[:8]), "b@mail.com"); resp.Header.Get("Location") != wantLocation {
+		t.Errorf("uppercase short id location = %q, want the order page", resp.Header.Get("Location"))
+	}
+
+	// the short reference still needs the matching email
+	if resp := submit(created.ID.String()[:8], "someone-else@example.com"); resp.Header.Get("Location") != "/track?error=1" {
+		t.Errorf("short id + wrong email location = %q, want the error page", resp.Header.Get("Location"))
+	}
+
 	// wrong email -> back to the form with an error
-	if resp := submit("someone-else@example.com"); resp.Header.Get("Location") != "/track?error=1" {
+	if resp := submit(created.ID.String(), "someone-else@example.com"); resp.Header.Get("Location") != "/track?error=1" {
 		t.Errorf("location = %q, want the error page", resp.Header.Get("Location"))
+	}
+
+	// something that is neither a UUID nor an 8-character reference is rejected
+	if resp := submit("not-an-order", "b@mail.com"); resp.Header.Get("Location") != "/track?error=1" {
+		t.Errorf("invalid id location = %q, want the error page", resp.Header.Get("Location"))
 	}
 }
 
