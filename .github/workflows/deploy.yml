@@ -1,16 +1,27 @@
 name: Deploy
 
-# Runs after the CI workflow finishes on main, in its own workflow so a later
-# push cancelling a CI run can never cancel a deploy halfway through.
+# Two entry points:
+#   1. automatically after CI succeeds on a push to main (the normal flow);
+#   2. manually, with a commit SHA, which is also the rollback path.
+#
+# Manual deploys are still gated by the `production` environment and only
+# accept commits that are already on main with a successful CI run.
 on:
   workflow_run:
     workflows: ["CI"]
     types: [completed]
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Commit on main to deploy (empty = current main). Use an older SHA to roll back.
+        required: false
+        type: string
 
+# Least privilege: read the tested code and the artifacts from the CI run.
 permissions:
   contents: read
-  actions: read # download the build artifacts from the CI run
+  actions: read
 
 concurrency:
   group: deploy-production
@@ -19,109 +30,238 @@ concurrency:
 jobs:
   deploy:
     name: Deploy (production)
-    if: github.event.workflow_run.conclusion == 'success' && vars.DEPLOY_HOST != ''
+    if: >-
+      vars.DEPLOY_HOST != '' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_branch == 'main' &&
+        github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment: production
+
     steps:
+      # Resolve the SHA once so the automatic and manual paths share everything
+      # below. A manual deploy of an old merge commit is how a rollback happens.
+      - name: Resolve and verify the commit
+        id: target
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_SHA: ${{ inputs.sha }}
+          EVENT_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          sha="${INPUT_SHA:-$EVENT_SHA}"
+          if [ -z "$sha" ]; then
+            sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          fi
+          if ! printf '%s' "$sha" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "::error::'$sha' is not a full commit SHA"
+            exit 1
+          fi
+
+          # Only code that is already on main may be deployed. `ahead` here
+          # means main is ahead of the target (a normal rollback); `identical`
+          # means the target is main itself.
+          status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$sha...main" --jq .status)
+          case "$status" in
+            ahead|identical) ;;
+            *)
+              echo "::error::$sha is not an ancestor of main (compare status: $status)"
+              exit 1
+              ;;
+          esac
+
+          # Reuse the artifacts from a CI run that passed on main. This also
+          # rejects a commit whose tests never ran (or failed).
+          run_id=$(gh api \
+            "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$sha&per_page=20" \
+            --jq '.workflow_runs[] | select(.conclusion == "success" and .head_branch == "main") | .id' \
+            | head -n 1)
+          if [ -z "$run_id" ]; then
+            echo "::error::No successful CI run on main for $sha"
+            exit 1
+          fi
+
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+          echo "Deploying ${sha} (CI run ${run_id})"
+
       - name: Checkout the tested commit
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
+          ref: ${{ steps.target.outputs.sha }}
+          persist-credentials: false
 
       - name: Download storefront build
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: storefront-dist
-          path: web/dist
-          run-id: ${{ github.event.workflow_run.id }}
+          path: release/web
+          run-id: ${{ steps.target.outputs.run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Download admin build
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: admin-dist
-          path: admin/dist
-          run-id: ${{ github.event.workflow_run.id }}
+          path: release/admin
+          run-id: ${{ steps.target.outputs.run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Download deployable binary
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: backend-binary
+          path: release
+          run-id: ${{ steps.target.outputs.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Assemble and checksum the release
+        working-directory: release
+        run: |
+          set -euo pipefail
+          chmod +x golearn
+          test -x golearn || { echo "::error::backend binary is missing"; exit 1; }
+          test -f golearn.sha256 || { echo "::error::backend checksum is missing"; exit 1; }
+          test -f web/index.html
+          test -f admin/index.html
+          sha256sum -c golearn.sha256
+
+          cp -R ../catalog catalog
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum -c --quiet SHA256SUMS
+          du -sh .
 
       - name: Configure SSH
         env:
           DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
           DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+          DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
+          DEPLOY_WEB_ROOT: ${{ vars.DEPLOY_WEB_ROOT }}
+          DEPLOY_ADMIN_ROOT: ${{ vars.DEPLOY_ADMIN_ROOT }}
+          DEPLOY_SERVICE: ${{ vars.DEPLOY_SERVICE }}
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
           DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
         run: |
           set -euo pipefail
-          for name in DEPLOY_HOST DEPLOY_USER DEPLOY_SSH_KEY DEPLOY_KNOWN_HOSTS; do
+          for name in DEPLOY_HOST DEPLOY_USER DEPLOY_PATH DEPLOY_WEB_ROOT \
+                      DEPLOY_ADMIN_ROOT DEPLOY_SSH_KEY DEPLOY_KNOWN_HOSTS; do
             if [ -z "${!name:-}" ]; then
-              echo "::error::$name is not set for this repository or the production environment"
+              echo "::error::$name is not set (variables for paths, secrets in the production environment)"
               exit 1
             fi
           done
+          if ! printf '%s' "$DEPLOY_HOST" | grep -Eq '^[A-Za-z0-9.-]+$'; then
+            echo "::error::DEPLOY_HOST must be a hostname or IPv4 address"
+            exit 1
+          fi
+          if ! printf '%s' "$DEPLOY_USER" | grep -Eq '^[A-Za-z0-9._-]+$'; then
+            echo "::error::DEPLOY_USER contains invalid characters"
+            exit 1
+          fi
+          for name in DEPLOY_PATH DEPLOY_WEB_ROOT DEPLOY_ADMIN_ROOT; do
+            value=${!name}
+            if ! printf '%s' "$value" | grep -Eq '^/[A-Za-z0-9._/-]+$' || \
+               printf '%s' "$value" | grep -q '\.\.'; then
+              echo "::error::$name must be an absolute path without '..': $value"
+              exit 1
+            fi
+          done
+          if [ -n "${DEPLOY_SERVICE:-}" ] && \
+             ! printf '%s' "$DEPLOY_SERVICE" | grep -Eq '^[A-Za-z0-9_.@-]+$'; then
+            echo "::error::DEPLOY_SERVICE contains invalid characters"
+            exit 1
+          fi
 
           install -m 700 -d ~/.ssh
           printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
           printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
           chmod 644 ~/.ssh/known_hosts
+          printf '\n' >> ~/.ssh/config
+          cat >> ~/.ssh/config <<EOF
+          Host deploy-target
+            HostName $DEPLOY_HOST
+            User $DEPLOY_USER
+            IdentityFile ~/.ssh/deploy_key
+            IdentitiesOnly yes
+            BatchMode yes
+            StrictHostKeyChecking yes
+            UserKnownHostsFile ~/.ssh/known_hosts
+            ServerAliveInterval 30
+            ServerAliveCountMax 3
+            ConnectTimeout 10
+          EOF
+          chmod 600 ~/.ssh/config
 
-      # The API goes first so the frontends never point at endpoints that do not
-      # exist yet. The script rolls back and exits non-zero if /health fails.
-      - name: Deploy API
+      # Upload first, verify on the server, then switch the binary. The binary
+      # was built and tested by CI, so the VPS never compiles untested code.
+      - name: Upload the tested binary
         env:
-          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
-          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
           DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
         run: |
           set -euo pipefail
-          if [ -z "${DEPLOY_PATH:-}" ]; then
-            echo "::error::DEPLOY_PATH is not set"
-            exit 1
-          fi
+          ssh deploy-target "mkdir -p '$DEPLOY_PATH/.deploy'"
+          rsync -azs -e ssh release/golearn release/golearn.sha256 \
+            "deploy-target:$DEPLOY_PATH/.deploy/"
 
-          ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o BatchMode=yes \
-            "$DEPLOY_USER@$DEPLOY_HOST" \
-            "bash -s -- '${{ github.event.workflow_run.head_sha }}' '$DEPLOY_PATH'" \
+      # The API goes first so the frontends never point at endpoints that do not
+      # exist yet. The script rolls back and exits non-zero if /health or
+      # /products fails, or if the reported build is not the expected SHA.
+      - name: Deploy API
+        env:
+          DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
+          DEPLOY_SERVICE: ${{ vars.DEPLOY_SERVICE || 'golearn-staging' }}
+        run: |
+          set -euo pipefail
+          ssh deploy-target \
+            "bash -s -- '${{ steps.target.outputs.sha }}' '$DEPLOY_PATH' '$DEPLOY_PATH/.deploy/golearn' '$DEPLOY_SERVICE'" \
             < deploy/remote-deploy.sh
 
       - name: Deploy storefront
         env:
-          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
-          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
           DEPLOY_WEB_ROOT: ${{ vars.DEPLOY_WEB_ROOT }}
         run: |
           set -euo pipefail
-          if [ -z "${DEPLOY_WEB_ROOT:-}" ]; then
-            echo "::error::DEPLOY_WEB_ROOT is not set"
-            exit 1
-          fi
-
-          rsync -az --delete --chmod=D755,F644 \
-            -e "ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o BatchMode=yes" \
-            web/dist/ "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_WEB_ROOT/"
+          rsync -azs --delete --chmod=D755,F644 -e ssh \
+            release/web/ "deploy-target:$DEPLOY_WEB_ROOT/"
 
       - name: Deploy admin
         env:
-          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
-          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
           DEPLOY_ADMIN_ROOT: ${{ vars.DEPLOY_ADMIN_ROOT }}
         run: |
           set -euo pipefail
-          if [ -z "${DEPLOY_ADMIN_ROOT:-}" ]; then
-            echo "::error::DEPLOY_ADMIN_ROOT is not set"
+          rsync -azs --delete --chmod=D755,F644 -e ssh \
+            release/admin/ "deploy-target:$DEPLOY_ADMIN_ROOT/"
+
+      # Optional, but recommended: set both variables once DNS and TLS work.
+      - name: Smoke test the public site
+        if: vars.DEPLOY_SMOKE_URL != ''
+        env:
+          DEPLOY_SMOKE_URL: ${{ vars.DEPLOY_SMOKE_URL }}
+          DEPLOY_ADMIN_URL: ${{ vars.DEPLOY_ADMIN_URL }}
+        run: |
+          set -euo pipefail
+          if [ -z "${DEPLOY_ADMIN_URL:-}" ]; then
+            echo "::error::DEPLOY_ADMIN_URL must be set when DEPLOY_SMOKE_URL is set"
             exit 1
           fi
-
-          rsync -az --delete --chmod=D755,F644 \
-            -e "ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o BatchMode=yes" \
-            admin/dist/ "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_ADMIN_ROOT/"
+          curl -fsS --max-time 10 "$DEPLOY_SMOKE_URL/api/products" >/dev/null
+          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 \
+            "$DEPLOY_ADMIN_URL/api/admin/orders")
+          if [ "$code" != "401" ]; then
+            echo "::error::admin API returned $code without a session, want 401"
+            exit 1
+          fi
 
       - name: Summary
         run: |
           {
             echo "### Deployed"
             echo
-            echo "- commit: \`${{ github.event.workflow_run.head_sha }}\`"
-            echo "- CI run: ${{ github.event.workflow_run.html_url }}"
+            echo "- commit: \`${{ steps.target.outputs.sha }}\`"
+            echo "- CI run: https://github.com/${{ github.repository }}/actions/runs/${{ steps.target.outputs.run_id }}"
+            echo "- rollback: **Run workflow** → Deploy → sha of the previous commit"
           } >> "$GITHUB_STEP_SUMMARY"
