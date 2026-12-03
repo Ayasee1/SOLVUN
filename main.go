@@ -185,8 +185,17 @@ func main() {
 	}
 
 	// Create a new Fiber instance. The body limit leaves room for a 5 MB image
-	// upload plus multipart overhead.
-	fiberConfig := fiber.Config{BodyLimit: 8 << 20}
+	// upload plus multipart overhead. The timeouts stop a stalled client from
+	// holding a connection (and its buffers) forever, and ReduceMemoryUsage
+	// trades a little throughput for smaller per-connection buffers, which is
+	// the right trade on a one-vCPU VPS.
+	fiberConfig := fiber.Config{
+		BodyLimit:         8 << 20,
+		ReadTimeout:       60 * time.Second,
+		WriteTimeout:      60 * time.Second,
+		IdleTimeout:       120 * time.Second,
+		ReduceMemoryUsage: true,
+	}
 	if cfg.TrustProxy {
 		// nginx runs on the same host, so only loopback may claim a client IP.
 		// Trusting X-Forwarded-For from anywhere else would let a caller spoof

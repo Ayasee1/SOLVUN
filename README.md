@@ -539,6 +539,9 @@ MIDTRANS_* + SHIPPING_* (sandbox first)
 - [ ] `MEDIA_DIR/products` is writable by the service user (uploads return `503`
       when `MEDIA_DIR` is empty, and nginx returns `403` if the files are `0600`).
 - [ ] `TRUST_PROXY=true` only because nginx is the sole client of `:3001`.
+- [ ] Postgres tuned for the VPS size (`deploy/README` 5b) and 2 GB swap added
+      on a 512 MB–1 GB host.
+- [ ] `GOMEMLIMIT` matches the VPS (256MiB on 1 GB, 160MiB on 512 MB).
 
 ### 3. GitHub (CD)
 
