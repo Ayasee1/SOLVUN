@@ -1,0 +1,26 @@
+[Unit]
+Description=Solvun API
+Documentation=https://github.com/Ayasee1/SOLVUN
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Adjust these three paths if the clone is not in the default location.
+WorkingDirectory=%h/developer/golearn-staging
+EnvironmentFile=%h/developer/golearn-staging/.env
+ExecStart=%h/developer/golearn-staging/golearn
+
+Restart=on-failure
+RestartSec=2
+TimeoutStopSec=20
+
+# The API only reads the clone and writes uploaded images.
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/var/www/solvun/media
+
+[Install]
+WantedBy=default.target

@@ -473,31 +473,55 @@ is the short list, including the things that are easy to forget.
 
 ### 1. Server
 
+Ubuntu 24.04 **amd64** (CI builds the API for `linux/amd64`; change `GOARCH`
+in `ci.yml` for ARM). Go and Bun are not needed on the VPS.
+
+On the VPS:
+
 ```bash
+sudo apt-get update
+sudo apt-get install -y git rsync curl
 git clone https://github.com/Ayasee1/SOLVUN.git ~/developer/golearn-staging
 
 sudo mkdir -p /var/www/solvun/web /var/www/solvun/admin /var/www/solvun/media
 sudo chown -R "$USER": /var/www/solvun
 
+# enable the API now; the first deploy installs the binary and starts it
+mkdir -p ~/.config/systemd/user
+cp ~/developer/golearn-staging/deploy/golearn-staging.service ~/.config/systemd/user/
+systemctl --user daemon-reload
 systemctl --user enable golearn-staging
 loginctl enable-linger "$USER"
-
-ssh-keygen -t ed25519 -C github-actions-deploy -f ~/.ssh/deploy_key -N ""
-cat ~/.ssh/deploy_key.pub >> ~/.ssh/authorized_keys
-ssh-keyscan -H <server-host> # paste into DEPLOY_KNOWN_HOSTS
 ```
 
+On your workstation:
+
+```bash
+ssh-keygen -t ed25519 -C github-actions-deploy -f ~/.ssh/solvun_deploy -N ""
+ssh-keyscan -t ed25519 <host> | ssh-keygen -lf -   # compare with the VPS console
+cat ~/.ssh/solvun_deploy.pub | ssh <user>@<host> \
+  'mkdir -p ~/.ssh && chmod 700 ~/.ssh && sed "s|^|restrict |" >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys'
+```
+
+Compare the fingerprint above with `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`
+run on the VPS console before trusting it.
+
+- [ ] `$DEPLOY_PATH/.env` exists (`DEPLOY_PATH` is the clone path from
+      section 3; start from `.env.example`, mode `0600`) and the unit's
+      `WorkingDirectory`, `EnvironmentFile`, and `ExecStart` point at that clone.
 - [ ] DNS `shop.` and `admin.` point at the server.
 - [ ] nginx config installed and certificates issued (deploy/README steps 3–4).
 - [ ] The final config includes `location /media/` on **both** hosts.
-- [ ] The service unit exists and `ExecStart` points at `golearn` in the clone.
+- [ ] `ssh -i ~/.ssh/solvun_deploy <user>@<host> true` succeeds.
 
 ### 2. Service environment
+
+Put this in `$DEPLOY_PATH/.env` and keep it `0600`:
 
 ```env
 DATABASE_URL=postgres://...
 ADMIN_EMAIL=owner@example.com
-ADMIN_PASSWORD_HASH=<go run ./cmd/hashpw>
+ADMIN_PASSWORD_HASH=<run locally: go run ./cmd/hashpw>
 
 MEDIA_DIR=/var/www/solvun/media
 STORE_BASE_URL=https://shop.example.com
@@ -518,16 +542,32 @@ MIDTRANS_* + SHIPPING_* (sandbox first)
 
 ### 3. GitHub (CD)
 
-- [ ] Repository variables: `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_PATH`,
-      `DEPLOY_WEB_ROOT`, `DEPLOY_ADMIN_ROOT`, and optionally `DEPLOY_SERVICE`,
-      `DEPLOY_SMOKE_URL`, `DEPLOY_ADMIN_URL`.
+The `production` environment already exists with deployment branches limited
+to `main`. With `gh` (run from the repository):
+
+```bash
+gh variable set DEPLOY_HOST       --body "vps.example.com"
+gh variable set DEPLOY_USER       --body "ubuntu"
+gh variable set DEPLOY_PATH       --body "/home/ubuntu/developer/golearn-staging"
+gh variable set DEPLOY_WEB_ROOT   --body "/var/www/solvun/web"
+gh variable set DEPLOY_ADMIN_ROOT --body "/var/www/solvun/admin"
+# optional but recommended once DNS/TLS work
+gh variable set DEPLOY_SMOKE_URL  --body "https://shop.example.com"
+gh variable set DEPLOY_ADMIN_URL  --body "https://admin.example.com"
+
+gh secret set DEPLOY_SSH_KEY     --env production < ~/.ssh/solvun_deploy
+gh secret set DEPLOY_KNOWN_HOSTS --env production < <(ssh-keyscan -t ed25519 <host>)
+```
+
+- [ ] Repository variables set (the job's `if` reads `DEPLOY_HOST` before the
+      environment exists, so it must be a repository variable).
 - [ ] **Environment** secrets in `production`: `DEPLOY_SSH_KEY`,
       `DEPLOY_KNOWN_HOSTS` (not repository secrets).
-- [ ] Environment `production` exists and its deployment branches are limited
-      to `main` (add reviewers only if you want a manual gate).
-- [ ] Merge/push to `main`, then watch **CI** and **Deploy** in Actions. If
-      Deploy is skipped, `DEPLOY_HOST` is not set. You can also run **Deploy**
-      manually with a commit SHA already on `main`.
+- [ ] Environment `production` deployment branches = `main` (add reviewers only
+      if you want a manual gate).
+- [ ] First deploy: merge/push to `main`, or run it manually:
+      `gh workflow run deploy.yml --ref main`. Watch **CI** then **Deploy** in
+      Actions. If Deploy is skipped, `DEPLOY_HOST` is still empty.
 - [ ] `curl -fsS https://shop.example.com/api/health` shows the same commit SHA
       that was deployed.
 - [ ] The VPS has no Go toolchain requirement: it only receives the CI binary,
