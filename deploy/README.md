@@ -56,19 +56,48 @@ shop.example.com    A/AAAA  <server ip>
 admin.example.com   A/AAAA  <server ip>
 ```
 
-## 2. Build and upload the frontends
+## 2. Server packages, clone, and service
+
+Ubuntu 24.04 on **amd64** is assumed: CI builds the API for `linux/amd64`.
+For an ARM VPS change `GOARCH` in the deployable-binary step of
+`.github/workflows/ci.yml`. The VPS does not need Go or Bun.
+
+```bash
+sudo apt-get update
+sudo apt-get install -y git rsync curl
+
+git clone https://github.com/Ayasee1/SOLVUN.git ~/developer/golearn-staging
+
+# nginx roots; media survives deploys
+sudo mkdir -p /var/www/solvun/web /var/www/solvun/admin /var/www/solvun/media
+sudo chown -R "$USER": /var/www/solvun
+
+# user service: enabled now, started by the first deploy once a binary exists
+mkdir -p ~/.config/systemd/user
+cp ~/developer/golearn-staging/deploy/golearn-staging.service ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable golearn-staging
+loginctl enable-linger "$USER"
+```
+
+If the clone lives elsewhere, edit `WorkingDirectory`, `EnvironmentFile` and
+`ExecStart` in the unit. The service runs as the user that owns the clone and
+the `/var/www/solvun` directories; keep `catalog/` in the clone because the API
+reads it relative to its working directory on first boot.
+
+Create the clone's `.env` (`~/developer/golearn-staging/.env` by default;
+the same path as `DEPLOY_PATH`) from `.env.example` and keep it `0600`.
+The service is enabled but not started until the first deploy installs the
+binary.
+
+The CD workflow uploads the frontends. For a manual fallback:
 
 ```bash
 cd web && bun install --frozen-lockfile && bun run build
 cd ../admin && bun install --frozen-lockfile && bun run build
-```
-
-```bash
 rsync -a --delete web/dist/   user@host:/var/www/solvun/web/
 rsync -a --delete admin/dist/ user@host:/var/www/solvun/admin/
 ```
-
-`--delete` matters: old hashed assets would otherwise pile up forever.
 
 ## 3. Certificates (first run only)
 
@@ -118,7 +147,9 @@ paths first.
 
 ## 5. Backend environment
 
-Add these to the service environment (see `.env.example`):
+Put these in the clone's `.env` (`~/developer/golearn-staging/.env` by
+default), the `EnvironmentFile` from the unit. Start from `.env.example` and
+keep the file `0600`:
 
 ```env
 # nginx runs on the same host, so trust its X-Forwarded-For header.
@@ -131,7 +162,7 @@ STORE_BASE_URL=https://shop.example.com
 CORS_ORIGINS=https://shop.example.com,https://admin.example.com
 
 ADMIN_EMAIL=owner@example.com
-ADMIN_PASSWORD_HASH=<output of: go run ./cmd/hashpw>
+ADMIN_PASSWORD_HASH=<run: go run ./cmd/hashpw on your workstation>
 ADMIN_COOKIE_SECURE=true
 
 # Uploaded product images: served at /media by nginx, outside the web build.
@@ -240,42 +271,55 @@ curl -fsS https://shop.example.com/api/health
 # {"build":"<commit sha>","service":"golearn","status":"ok"}
 ```
 
-### One-time setup on the VPS
+### One-time setup for CD
+
+Follow sections 1–5 first: the server needs `git`, `rsync`, `curl`, the clone,
+the unit, the media directories, and the environment file. The CD-specific part
+is the deploy key:
 
 ```bash
-# backend-only clone; do not run bun install here
-git clone https://github.com/Ayasee1/SOLVUN.git ~/developer/golearn-staging
+# on your workstation, not on the VPS
+ssh-keygen -t ed25519 -C github-actions-deploy -f ~/.ssh/solvun_deploy -N ""
 
-# the user service must exist and start at boot without a login session
-systemctl --user enable golearn-staging
-loginctl enable-linger "$USER"
+# 'restrict' disables pty and port forwarding; the deploy only needs ssh/rsync
+cat ~/.ssh/solvun_deploy.pub | ssh <user>@<host> \
+  'mkdir -p ~/.ssh && chmod 700 ~/.ssh && sed "s|^|restrict |" >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys'
+ssh -i ~/.ssh/solvun_deploy <user>@<host> true
 
-# frontend roots writable by the deploy user (no sudo in the workflow)
-sudo mkdir -p /var/www/solvun/web /var/www/solvun/admin /var/www/solvun/media
-sudo chown -R "$USER": /var/www/solvun
-
-# dedicated key used by GitHub Actions; 'restrict' turns off pty and forwarding
-ssh-keygen -t ed25519 -C github-actions-deploy -f ~/.ssh/deploy_key -N ""
-sed 's/^/restrict /' ~/.ssh/deploy_key.pub >> ~/.ssh/authorized_keys
-
-# pin the host key, but verify the fingerprint on the VPS console first
-ssh-keyscan -t ed25519 <server-host>
-ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub   # run on the VPS
+# compare these two fingerprints before trusting the host key
+ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub     # on the VPS console
+ssh-keyscan -t ed25519 <host> | ssh-keygen -lf -     # on your workstation
 ```
 
-The service unit's `ExecStart` must point at the `golearn` binary inside the
-clone; the script replaces that file atomically. Keep `catalog/` in the clone:
-the API reads the seed files relative to its working directory.
+Once the fingerprints match, store the private key and the host key in the
+environment:
+
+```bash
+gh secret set DEPLOY_SSH_KEY --env production < ~/.ssh/solvun_deploy
+gh secret set DEPLOY_KNOWN_HOSTS --env production < <(ssh-keyscan -t ed25519 <host>)
+```
 
 ### GitHub settings
 
-Create the environment **production** (Settings → Environments) and restrict
-its deployment branches to `main`. Add reviewers only if you want a manual
+The environment **production** must exist (this repository already has it;
+check under Settings → Environments) and its deployment branches must be
+limited to `main`. Add reviewers only if you want a manual
 approval gate; without reviewers a green CI run on `main` deploys immediately.
 
 Set the **repository** variables (Settings → Secrets and variables → Actions →
 Variables). The workflow's `if` reads `DEPLOY_HOST` before the environment is
-resolved, so that one must not live only in the environment:
+resolved, so that one must not live only in the environment. With `gh`:
+
+```bash
+gh variable set DEPLOY_HOST       --body "vps.example.com"
+gh variable set DEPLOY_USER       --body "ubuntu"
+gh variable set DEPLOY_PATH       --body "/home/ubuntu/developer/golearn-staging"
+gh variable set DEPLOY_WEB_ROOT   --body "/var/www/solvun/web"
+gh variable set DEPLOY_ADMIN_ROOT --body "/var/www/solvun/admin"
+# optional but recommended once DNS/TLS work
+gh variable set DEPLOY_SMOKE_URL  --body "https://shop.example.com"
+gh variable set DEPLOY_ADMIN_URL  --body "https://admin.example.com"
+```
 
 | Variable | Example | Required |
 | --- | --- | --- |
@@ -294,7 +338,7 @@ them:
 
 | Secret | Contents |
 | --- | --- |
-| `DEPLOY_SSH_KEY` | the private key from `~/.ssh/deploy_key` |
+| `DEPLOY_SSH_KEY` | the private key from `~/.ssh/solvun_deploy` |
 | `DEPLOY_KNOWN_HOSTS` | output of `ssh-keyscan -t ed25519 <server-host>` |
 
 A deploy fails early with a clear `::error::` if a variable or secret is
@@ -322,3 +366,23 @@ missing, or if a path contains `..`.
 - **Uploaded images**: `/var/www/solvun/media` is not in git and not part of a
   deploy. Back it up with the database; a lost directory means broken image
   URLs on existing products.
+
+## Troubleshooting deploys
+
+- **Deploy is skipped**: `DEPLOY_HOST` is empty. The `if` on the job reads the
+  repository variable before the environment exists.
+- **`Permission denied (publickey)`**: the public half of `DEPLOY_SSH_KEY` is
+  not in the deploy user's `authorized_keys`, or `DEPLOY_USER` is wrong. Test
+  the exact key: `ssh -i ~/.ssh/solvun_deploy <user>@<host> true`.
+- **`Host key verification failed`**: the fingerprint in
+  `DEPLOY_KNOWN_HOSTS` does not match the VPS. Re-check it on the console; do
+  not paste a new key without confirming the server was rebuilt.
+- **Health check loops, then rolls back**: the service did not start or
+  `/products` cannot reach Postgres. Read
+  `journalctl --user -u golearn-staging -n 100 --no-pager` on the VPS.
+- **Health reports the wrong build**: the running process is still the old
+  binary. The deploy rolls back by itself; check that the service's `ExecStart`
+  points at the clone the script updates.
+- **`rsync: command not found`**: `sudo apt-get install -y rsync` on the VPS.
+- **Uploads return 503**: `MEDIA_DIR` is empty or not writable by the service
+  user. **nginx returns 403**: the file mode is too strict; the API writes 0644.
