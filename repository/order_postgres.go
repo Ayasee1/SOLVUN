@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -26,7 +27,7 @@ func NewPostgresOrderRepository(pool *pgxpool.Pool) *PostgresOrderRepository {
 	return &PostgresOrderRepository{pool: pool}
 }
 
-const orderColumns = `id, username, email, phone, address, items, total, status, shipping_cost, courier, courier_service, snap_token, payment_url, payment, shipment, refund, access_token, created_at, shipment_attempts, shipment_last_attempt_at`
+const orderColumns = `id, username, email, phone, address, items, total, status, shipping_cost, courier, courier_service, snap_token, payment_url, payment, shipment, refund, access_token, created_at, shipment_attempts, shipment_last_attempt_at, client_ip`
 
 func (r *PostgresOrderRepository) Save(order model.UserOrder) error {
 	ctx, cancel := context.WithTimeout(context.Background(), queryTimeout)
@@ -59,12 +60,12 @@ func (r *PostgresOrderRepository) Save(order model.UserOrder) error {
 	}
 
 	_, err = r.pool.Exec(ctx, `
-		INSERT INTO orders (id, username, email, phone, address, items, total, status, shipping_cost, courier, courier_service, snap_token, payment_url, payment, shipment, refund, access_token, created_at, shipment_attempts, shipment_last_attempt_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)`,
+		INSERT INTO orders (id, username, email, phone, address, items, total, status, shipping_cost, courier, courier_service, snap_token, payment_url, payment, shipment, refund, access_token, created_at, shipment_attempts, shipment_last_attempt_at, client_ip)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)`,
 		order.ID, order.Username, order.Email, order.Phone, address, items,
 		order.Total, order.Status, order.ShippingCost, order.Courier, order.CourierService,
 		order.SnapToken, order.PaymentURL, payment, shipment, refund, order.AccessToken, createdAt,
-		order.ShipmentAttempts, order.ShipmentLastAttemptAt)
+		order.ShipmentAttempts, order.ShipmentLastAttemptAt, order.ClientIP)
 	return err
 }
 
@@ -132,6 +133,40 @@ func (r *PostgresOrderRepository) Stats() (OrderStats, error) {
 	}
 
 	return stats, rows.Err()
+}
+
+// CountOrders counts orders by email and client IP for the unpaid-order
+// limits. Matching is case-insensitive for the email, an empty email or IP is
+// not counted, and a zero Since means no time filter.
+func (r *PostgresOrderRepository) CountOrders(query OrderCountQuery) (OrderCounts, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), queryTimeout)
+	defer cancel()
+
+	statuses := make([]string, len(query.Statuses))
+	for i, status := range query.Statuses {
+		statuses[i] = string(status)
+	}
+
+	var since *time.Time
+	if !query.Since.IsZero() {
+		value := query.Since
+		since = &value
+	}
+	email := strings.ToLower(strings.TrimSpace(query.Email))
+
+	var counts OrderCounts
+	err := r.pool.QueryRow(ctx, `
+		SELECT
+			count(*) FILTER (WHERE $3 <> '' AND lower(email) = $3)::int,
+			count(*) FILTER (WHERE $4 <> '' AND client_ip = $4)::int
+		FROM orders
+		WHERE status = ANY($1::text[])
+		  AND ($2::timestamptz IS NULL OR created_at >= $2::timestamptz)`,
+		statuses, since, email, query.IP).Scan(&counts.ByEmail, &counts.ByIP)
+	if err != nil {
+		return OrderCounts{}, err
+	}
+	return counts, nil
 }
 
 // GetStalePending returns pending orders created before the cutoff. The sweeper
@@ -534,7 +569,7 @@ func scanOrder(row pgx.Row) (*model.UserOrder, error) {
 		&address, &items, &order.Total, &order.Status,
 		&order.ShippingCost, &order.Courier, &order.CourierService,
 		&order.SnapToken, &order.PaymentURL, &payment, &shipment, &refund, &order.AccessToken, &order.CreatedAt,
-		&order.ShipmentAttempts, &lastRetry)
+		&order.ShipmentAttempts, &lastRetry, &order.ClientIP)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrOrderNotFound
 	}

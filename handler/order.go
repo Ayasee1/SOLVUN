@@ -10,9 +10,11 @@ import (
 	"fmt"
 	"log"
 	"math"
+	"net"
 	"net/mail"
 	"net/url"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -34,11 +36,29 @@ const (
 	maxItemQty    = 100
 )
 
+// Unpaid-order limits. Stock is reserved as soon as checkout succeeds, so an
+// abandoned order parks inventory until the sweeper expires it. Without a cap,
+// one person can create an order every TTL and keep a low-stock piece
+// unavailable indefinitely.
+//
+// The per-IP limits are deliberately looser than the per-email ones: mobile
+// carriers share one address between many customers (CGNAT), so a tight IP cap
+// would block innocent shoppers on a busy day.
+const (
+	maxPendingPerEmail   = 2
+	maxPendingPerIP      = 20
+	maxAbandonedPerEmail = 3
+	maxAbandonedPerIP    = 40
+	abandonedWindow      = 24 * time.Hour
+)
+
 // errShippingUnavailable is returned when the requested courier/service is not
 // offered by the provider for this destination.
 var (
 	errShippingUnavailable   = errors.New("shipping option is not available")
 	errPaymentAmountMismatch = errors.New("payment amount mismatch")
+	errTooManyPendingOrders  = errors.New("You already have unpaid orders. Complete or cancel them before starting a new checkout.")
+	errTooManyAbandoned      = errors.New("Too many unpaid orders from this customer. Please try again later or contact support.")
 )
 
 type OrderHandler struct {
@@ -150,6 +170,7 @@ func (h *OrderHandler) CreateOrder(c *fiber.Ctx) error {
 		Phone:     req.Phone,
 		Address:   req.Address,
 		OrderItem: req.OrderItem,
+		ClientIP:  c.IP(),
 	}
 
 	if len(order.OrderItem) == 0 {
@@ -180,6 +201,20 @@ func (h *OrderHandler) CreateOrder(c *fiber.Ctx) error {
 	if order.Address.Street == "" || order.Address.City == "" || order.Address.State == "" || order.Address.ZipCode == "" {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
 			"error": "Address is empty",
+		})
+	}
+
+	// Check before reserving stock: a rejected request must not decrement the
+	// catalogue and then have to put it back.
+	if err := h.enforceUnpaidOrderLimits(order.Email, order.ClientIP); err != nil {
+		if errors.Is(err, errTooManyPendingOrders) || errors.Is(err, errTooManyAbandoned) {
+			return c.Status(fiber.StatusTooManyRequests).JSON(fiber.Map{
+				"error": err.Error(),
+			})
+		}
+		log.Printf("failed to check unpaid order limits: %v", err)
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+			"error": "Failed to check order limits",
 		})
 	}
 
@@ -304,6 +339,55 @@ func (h *OrderHandler) CreateOrder(c *fiber.Ctx) error {
 	}
 
 	return c.Status(fiber.StatusCreated).JSON(order)
+}
+
+// countableIP returns the address to count for the per-IP limits, or "" when
+// the address cannot identify a customer. Loopback and private addresses mean
+// the request came from local development or from a proxy that is not
+// forwarding the real IP; counting those would put every shopper in one bucket
+// and eventually block the whole store.
+func countableIP(ip string) string {
+	parsed := net.ParseIP(strings.TrimSpace(ip))
+	if parsed == nil || parsed.IsLoopback() || parsed.IsUnspecified() || parsed.IsPrivate() {
+		return ""
+	}
+	return parsed.String()
+}
+
+// enforceUnpaidOrderLimits caps how much stock one customer can park with
+// unpaid orders. Pending orders are counted without a time filter because they
+// are holding stock right now; expired orders are counted over a rolling
+// window, so starting checkouts and walking away eventually hits a cooldown.
+// A manually cancelled order is not counted: cancelling gives the stock back.
+func (h *OrderHandler) enforceUnpaidOrderLimits(email, ip string) error {
+	email = strings.ToLower(strings.TrimSpace(email))
+	ip = countableIP(ip)
+
+	pending, err := h.orderRepo.CountOrders(repository.OrderCountQuery{
+		Email:    email,
+		IP:       ip,
+		Statuses: []model.OrderStatus{model.OrderStatusPending},
+	})
+	if err != nil {
+		return err
+	}
+	if pending.ByEmail >= maxPendingPerEmail || pending.ByIP >= maxPendingPerIP {
+		return errTooManyPendingOrders
+	}
+
+	abandoned, err := h.orderRepo.CountOrders(repository.OrderCountQuery{
+		Email:    email,
+		IP:       ip,
+		Statuses: []model.OrderStatus{model.OrderStatusExpired},
+		Since:    time.Now().Add(-abandonedWindow),
+	})
+	if err != nil {
+		return err
+	}
+	if abandoned.ByEmail >= maxAbandonedPerEmail || abandoned.ByIP >= maxAbandonedPerIP {
+		return errTooManyAbandoned
+	}
+	return nil
 }
 
 // resolveShipping asks the provider for options and returns the one the

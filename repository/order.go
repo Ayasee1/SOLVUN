@@ -41,6 +41,22 @@ type OrderStats struct {
 	ByStatus map[model.OrderStatus]int
 }
 
+// OrderCountQuery selects the orders counted for the unpaid-order limits.
+// Empty Email or IP means that side is not counted, and a zero Since means no
+// time filter (used for pending orders, which are holding stock right now).
+type OrderCountQuery struct {
+	Email    string
+	IP       string
+	Statuses []model.OrderStatus
+	Since    time.Time
+}
+
+// OrderCounts splits a count by customer email and by client address.
+type OrderCounts struct {
+	ByEmail int
+	ByIP    int
+}
+
 // OrderRepository is the data access contract for orders.
 type OrderRepository interface {
 	Save(order model.UserOrder) error
@@ -49,6 +65,9 @@ type OrderRepository interface {
 	GetAll(status model.OrderStatus, limit, offset int) ([]model.UserOrder, int, error)
 	// Stats returns the dashboard aggregate.
 	Stats() (OrderStats, error)
+	// CountOrders counts orders by email and client IP for the unpaid-order
+	// limits that stop one customer from parking stock indefinitely.
+	CountOrders(query OrderCountQuery) (OrderCounts, error)
 	// GetStalePending returns pending orders created before the cutoff, used by
 	// the sweeper to expire orders whose payment never completed.
 	GetStalePending(before time.Time) ([]model.UserOrder, error)
@@ -176,6 +195,38 @@ func (r *MemoryOrderRepository) Stats() (OrderStats, error) {
 		}
 	}
 	return stats, nil
+}
+
+// CountOrders counts orders by email and client IP for the unpaid-order
+// limits. Matching is case-insensitive for the email, and an empty email or IP
+// is not counted.
+func (r *MemoryOrderRepository) CountOrders(query OrderCountQuery) (OrderCounts, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	statuses := make(map[model.OrderStatus]struct{}, len(query.Statuses))
+	for _, status := range query.Statuses {
+		statuses[status] = struct{}{}
+	}
+	email := strings.ToLower(strings.TrimSpace(query.Email))
+
+	var counts OrderCounts
+	for i := range r.orders {
+		order := &r.orders[i]
+		if _, ok := statuses[order.Status]; !ok {
+			continue
+		}
+		if !query.Since.IsZero() && order.CreatedAt.Before(query.Since) {
+			continue
+		}
+		if email != "" && strings.EqualFold(strings.TrimSpace(order.Email), email) {
+			counts.ByEmail++
+		}
+		if query.IP != "" && order.ClientIP == query.IP {
+			counts.ByIP++
+		}
+	}
+	return counts, nil
 }
 
 func (r *MemoryOrderRepository) GetStalePending(before time.Time) ([]model.UserOrder, error) {

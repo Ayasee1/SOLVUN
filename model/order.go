@@ -239,6 +239,9 @@ type UserOrder struct {
 	// AccessTokenIssued is set only on the create response, so the storefront can
 	// build the redirect without a second request.
 	AccessTokenIssued string `json:"access_token,omitempty"`
+	// ClientIP is the address that created the order. It backs the unpaid-order
+	// limits and must never be returned by a read API.
+	ClientIP string `json:"-"`
 	// ShipmentAttempts counts how many times the API tried to create the provider
 	// shipment automatically, so a broken order cannot be retried forever.
 	ShipmentAttempts      int        `json:"shipment_attempts,omitempty"`

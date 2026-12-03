@@ -262,6 +262,13 @@ already ran locally.
    cancelling an order also expires the Midtrans transaction, so the payment
    page or virtual account cannot be paid afterwards.
 
+5. Checkout also limits unpaid orders, because every pending order reserves
+   stock: two open pending orders per email, and three orders per email that
+   expired in the last 24 hours (per-IP limits are looser, since mobile carriers
+   share one address between many customers). Cancelling is free because it
+   releases the stock immediately. This stops someone from parking a low-stock
+   piece with checkouts they never pay for.
+
 Statuses: `pending`, `paid`, `expired`, `cancelled`, `needs_refund`, `refunded`.
 
 ## API surface

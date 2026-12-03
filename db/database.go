@@ -74,6 +74,8 @@ ALTER TABLE orders ADD COLUMN IF NOT EXISTS access_token TEXT NOT NULL DEFAULT '
 -- automatic shipment retries: how many provider attempts were made and when
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS shipment_attempts INT NOT NULL DEFAULT 0;
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS shipment_last_attempt_at TIMESTAMPTZ;
+-- client_ip backs the unpaid-order limits; it is internal and never serialised.
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS client_ip TEXT;
 
 CREATE INDEX IF NOT EXISTS orders_status_idx ON orders (status);
 
