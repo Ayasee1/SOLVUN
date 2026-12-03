@@ -30,13 +30,18 @@ const (
 	webhookLimit = 120
 )
 
+// BuildVersion is the commit the running binary was built from. CI injects it
+// with -ldflags "-X golearn/routes.BuildVersion=<sha>" so a deploy can prove the
+// new binary is the one answering /health. Local builds keep "dev".
+var BuildVersion = "dev"
+
 // SetupRoutes sets up the routes for the Fiber application
 func SetupRoutes(app *fiber.App, ph *handler.ProductHandler, oh *handler.OrderHandler, sh *handler.ShippingHandler, sc *handler.StoreConfigHandler, adminAuth *handler.AdminAuthHandler, adminSessions *session.Store, rateLimitEnabled bool) {
 	limits := middleware.RateLimits{Enabled: rateLimitEnabled}
 
 	// health check for deploys and uptime probes
 	app.Get("/health", func(c *fiber.Ctx) error {
-		return c.JSON(fiber.Map{"status": "ok", "service": "golearn", "build": "preflight-watch-2"})
+		return c.JSON(fiber.Map{"status": "ok", "service": "golearn", "build": BuildVersion})
 	})
 
 	// public storefront

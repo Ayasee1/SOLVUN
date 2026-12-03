@@ -104,7 +104,7 @@ previous run for that branch.
 
 | Job | What it does |
 | --- | --- |
-| `backend` | `gofmt -l`, `go vet`, `go test -race -count=1 ./...`, `go build ./...` |
+| `backend` | `gofmt -l`, `go vet`, `go test -race -count=1 ./...`, `go build ./...`; on `main` also builds the deployable `linux/amd64` binary with the SHA baked in |
 | `storefront` | `bun install --frozen-lockfile`, `bun run build`, uploads `web/dist` |
 | `admin` | `bun install --frozen-lockfile`, `bun run lint`, `format:check`, build, uploads `admin/dist` |
 | `admin-tests` | installs Playwright Chromium, runs the Vitest browser suite |
@@ -122,8 +122,9 @@ previous run for that branch.
 - The backend job starts a disposable `postgres:16` service and exposes it as
   `TEST_DATABASE_URL`, so the settlement transaction and its concurrency run
   against real Postgres on every PR.
-- Artifacts are kept for 7 days; the deploy workflow downloads the storefront
-  and admin builds from the CI run instead of rebuilding them.
+- Artifacts are kept for 7 days; the deploy workflow downloads the backend
+  binary plus the storefront and admin builds from the CI run instead of
+  rebuilding anything on the server.
 - `main` is protected by a repository ruleset (`main: require CI and pull
   requests`): changes must arrive through a pull request and the aggregate `CI`
   check must pass. Only the gate is required, so adding or reordering jobs does
@@ -135,11 +136,13 @@ previous run for that branch.
 ## Continuous deployment
 
 `.github/workflows/deploy.yml` runs after a successful CI run on `main` and ships
-that exact commit to the VPS: the API is rebuilt and restarted with a health
-check and automatic rollback, then the storefront and admin builds from the CI
-run are rsynced to nginx. Deploys queue instead of overlapping, and the job is
-skipped until `DEPLOY_HOST` is configured. Setup, secrets, and rollback are in
-`deploy/README.md`.
+that exact commit to the VPS: the binary CI already built is installed
+atomically and restarted, and the deploy waits until `/health` reports that SHA
+and `/products` answers; on failure the previous commit and binary are restored.
+Then the storefront and admin builds from the same CI run are rsynced to nginx.
+Deploys queue instead of overlapping, and the job is skipped until `DEPLOY_HOST`
+is configured. A manual **Run workflow** with an older SHA is the rollback path.
+Setup, secrets, and rollback are in `deploy/README.md`.
 
 ## Daily workflow
 
@@ -443,8 +446,10 @@ All variables are documented in `.env.example`. The most important ones:
 A ready-to-use nginx setup lives in `deploy/`: one host, `shop.` and `admin.`
 subdomains, `/api` proxied to the Go service on `127.0.0.1:3001`. See
 `deploy/README.md` for DNS, certificates, upload commands, and verification.
-Once the repository is configured, every green push to `main` deploys itself
-(see Continuous deployment). Uploaded product images live under
+Once the repository is configured, every green push to `main` deploys the exact
+binary and frontend builds CI tested, and `/health` reports the deployed SHA
+(see Continuous deployment). A manual **Run workflow** with an older commit SHA
+is the rollback path. Uploaded product images live under
 `/var/www/solvun/media` and are not part of a deploy; back that directory up.
 For the first deployment, follow the **Go-live checklist** below.
 
@@ -514,11 +519,19 @@ MIDTRANS_* + SHIPPING_* (sandbox first)
 ### 3. GitHub (CD)
 
 - [ ] Repository variables: `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_PATH`,
-      `DEPLOY_WEB_ROOT`, `DEPLOY_ADMIN_ROOT`.
-- [ ] Secrets: `DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS`.
-- [ ] Environment `production` exists (add reviewers only if you want a manual gate).
+      `DEPLOY_WEB_ROOT`, `DEPLOY_ADMIN_ROOT`, and optionally `DEPLOY_SERVICE`,
+      `DEPLOY_SMOKE_URL`, `DEPLOY_ADMIN_URL`.
+- [ ] **Environment** secrets in `production`: `DEPLOY_SSH_KEY`,
+      `DEPLOY_KNOWN_HOSTS` (not repository secrets).
+- [ ] Environment `production` exists and its deployment branches are limited
+      to `main` (add reviewers only if you want a manual gate).
 - [ ] Merge/push to `main`, then watch **CI** and **Deploy** in Actions. If
-      Deploy is skipped, `DEPLOY_HOST` is not set.
+      Deploy is skipped, `DEPLOY_HOST` is not set. You can also run **Deploy**
+      manually with a commit SHA already on `main`.
+- [ ] `curl -fsS https://shop.example.com/api/health` shows the same commit SHA
+      that was deployed.
+- [ ] The VPS has no Go toolchain requirement: it only receives the CI binary,
+      the frontends, and `catalog/`.
 
 ### 4. Smoke test after the first deploy
 

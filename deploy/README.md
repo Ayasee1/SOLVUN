@@ -2,8 +2,9 @@
 
 Shape of the deployment:
 
-- **API**: Go binary as a `systemd --user` service on `127.0.0.1:3001`
-  (see `.monocode/deploy-recipe.sh`).
+- **API**: Go binary as a `systemd --user` service on `127.0.0.1:3001`,
+  built and tested by CI and uploaded to the VPS (the server never compiles).
+  The clone only supplies `catalog/*.json` and a clean `git checkout` target.
 - **Storefront**: static build in `/var/www/solvun/web`.
 - **Admin**: static build in `/var/www/solvun/admin`.
 - **nginx**: one host, two subdomains, `/api` proxied to the Go service.
@@ -200,23 +201,44 @@ not a replacement.
 ## Continuous deployment
 
 `.github/workflows/deploy.yml` deploys every commit that passes CI on `main`.
+It also has a manual **Run workflow** entry point: pass a commit SHA that is
+already on `main` (for example the previous release) to deploy or roll back
+without a dummy commit.
 
-1. The CI workflow finishes successfully on a push to `main`.
-2. The deploy workflow checks out that exact commit and downloads the
-   `storefront-dist` and `admin-dist` artifacts from the CI run.
-3. It runs `deploy/remote-deploy.sh <sha> <path>` over SSH. The script fetches
-   the commit, checks `gofmt` and `go vet`, builds, restarts the user service and
-   waits for `/health`.
-4. If health fails, the script restores the previous commit **and** the previous
-   binary, restarts and exits non-zero. The frontends are then left untouched.
-5. Only after a healthy API does it rsync `web/dist` and `admin/dist` to the
-   nginx roots.
-6. Deploys are serialized (`concurrency: deploy-production`,
+1. CI finishes successfully on a push to `main`. The backend job builds the
+   `linux/amd64` binary with the commit SHA baked in
+   (`-X golearn/routes.BuildVersion=<sha>`) and uploads it as
+   `backend-binary`, next to the storefront and admin builds.
+2. The deploy workflow resolves the target SHA, rejects anything that is not an
+   ancestor of `main`, and finds the successful CI run for that SHA. A manual
+   deploy of a commit whose tests never passed is refused.
+3. It checks that SHA out, downloads all three artifacts from that CI run,
+   verifies the backend checksum, adds `catalog/`, and writes a `SHA256SUMS`
+   manifest for the whole release.
+4. It uploads the binary to `<DEPLOY_PATH>/.deploy/` and runs
+   `deploy/remote-deploy.sh <sha> <path> <binary> <service>` over SSH.
+5. The script takes a server-side lock, re-checks the SHA is on `origin/main`,
+   verifies the upload checksum, installs the binary atomically, restarts the
+   user service, and waits until `/health` reports **this exact SHA** and
+   `/products` answers. If either check fails it restores the previous commit
+   and binary, restarts and exits non-zero.
+6. Only after a healthy API does it rsync the storefront and admin builds to
+   the nginx roots. A failed frontend upload leaves the API on the new version;
+   re-run the deploy to finish it.
+7. Deploys are serialized (`concurrency: deploy-production`,
    `cancel-in-progress: false`): a new push queues behind a running deploy
    instead of interrupting it.
 
 The job only runs when `DEPLOY_HOST` is set, so it stays skipped (green) until
-the repository is configured.
+the repository is configured. The VPS does **not** need Go: it receives the
+binary CI already built and tested.
+
+Check what is actually running at any time:
+
+```bash
+curl -fsS https://shop.example.com/api/health
+# {"build":"<commit sha>","service":"golearn","status":"ok"}
+```
 
 ### One-time setup on the VPS
 
@@ -232,52 +254,71 @@ loginctl enable-linger "$USER"
 sudo mkdir -p /var/www/solvun/web /var/www/solvun/admin /var/www/solvun/media
 sudo chown -R "$USER": /var/www/solvun
 
-# key used by GitHub Actions
+# dedicated key used by GitHub Actions; 'restrict' turns off pty and forwarding
 ssh-keygen -t ed25519 -C github-actions-deploy -f ~/.ssh/deploy_key -N ""
-cat ~/.ssh/deploy_key.pub >> ~/.ssh/authorized_keys
+sed 's/^/restrict /' ~/.ssh/deploy_key.pub >> ~/.ssh/authorized_keys
 
-# pinned host key
-ssh-keyscan -H <server-host>
+# pin the host key, but verify the fingerprint on the VPS console first
+ssh-keyscan -t ed25519 <server-host>
+ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub   # run on the VPS
 ```
 
 The service unit's `ExecStart` must point at the `golearn` binary inside the
-clone (the script rebuilds it in place).
+clone; the script replaces that file atomically. Keep `catalog/` in the clone:
+the API reads the seed files relative to its working directory.
 
 ### GitHub settings
 
-Create the environment **production** (Settings → Environments). Set the
-**repository** variables (Settings → Secrets and variables → Actions →
-Variables) — the workflow's `if` reads `DEPLOY_HOST` from there, so it must not
-live only in the environment:
+Create the environment **production** (Settings → Environments) and restrict
+its deployment branches to `main`. Add reviewers only if you want a manual
+approval gate; without reviewers a green CI run on `main` deploys immediately.
 
-| Variable | Example |
-| --- | --- |
-| `DEPLOY_HOST` | `vps.example.com` |
-| `DEPLOY_USER` | `ikhsan` |
-| `DEPLOY_PATH` | `/home/ikhsan/developer/golearn-staging` |
-| `DEPLOY_WEB_ROOT` | `/var/www/solvun/web` |
-| `DEPLOY_ADMIN_ROOT` | `/var/www/solvun/admin` |
+Set the **repository** variables (Settings → Secrets and variables → Actions →
+Variables). The workflow's `if` reads `DEPLOY_HOST` before the environment is
+resolved, so that one must not live only in the environment:
 
-Secrets (repository or environment level):
+| Variable | Example | Required |
+| --- | --- | --- |
+| `DEPLOY_HOST` | `vps.example.com` | yes |
+| `DEPLOY_USER` | `deploy` | yes |
+| `DEPLOY_PATH` | `/home/deploy/developer/golearn-staging` | yes |
+| `DEPLOY_WEB_ROOT` | `/var/www/solvun/web` | yes |
+| `DEPLOY_ADMIN_ROOT` | `/var/www/solvun/admin` | yes |
+| `DEPLOY_SERVICE` | `golearn-staging` | no (default) |
+| `DEPLOY_SMOKE_URL` | `https://shop.example.com` | recommended |
+| `DEPLOY_ADMIN_URL` | `https://admin.example.com` | with the smoke URL |
+
+Put the secrets in the **production environment** (Environment secrets), not at
+repository level, so only a job that passed the environment rules can read
+them:
 
 | Secret | Contents |
 | --- | --- |
 | `DEPLOY_SSH_KEY` | the private key from `~/.ssh/deploy_key` |
-| `DEPLOY_KNOWN_HOSTS` | output of `ssh-keyscan -H <server-host>` |
+| `DEPLOY_KNOWN_HOSTS` | output of `ssh-keyscan -t ed25519 <server-host>` |
 
-Adding required reviewers to the environment turns the automatic deploy into a
-manual approval gate without changing the workflow.
+A deploy fails early with a clear `::error::` if a variable or secret is
+missing, or if a path contains `..`.
 
 ## Rollback
 
 - **API during a deploy**: automatic. The script restores the previous commit
-  and binary when `/health` fails, then exits non-zero.
-- **API after the fact**: `bash deploy/remote-deploy.sh <previous-sha> <path>`
-  on the server, or run the same command locally over SSH.
-- **Frontends**: redeploy the previous commit (revert it on `main` and let CI
-  deploy, or rsync that build manually).
+  and binary when `/health` or `/products` fails, or when `/health` reports a
+  build other than the SHA just installed.
+- **Any time**: **Actions → Deploy → Run workflow**, enter the previous commit
+  SHA. The workflow reuses that commit's CI artifacts, so a rollback does not
+  need a revert or a new build. The target must have been built after this
+  workflow landed (older commits have no `backend-binary` artifact). CI
+  artifacts are kept for 7 days, so that is the automatic rollback window; to go
+  further back, revert the commit on `main` and let CI build it again.
+- **Frontends**: redeploy the previous commit the same way (the workflow
+  uploads both frontends from that CI run).
 - **Database**: migrations run at startup and are not rolled back
-  automatically, so take a backup before deploying.
+  automatically, so take a backup before deploying. Keep that backup off the
+  VPS as well.
+- **Uploaded images**: `/var/www/solvun/media` is not in git and not part of a
+  deploy. Back it up with the database; a lost directory means broken image
+  URLs on existing products.
 - **Uploaded images**: `/var/www/solvun/media` is not in git and not part of a
   deploy. Back it up with the database; a lost directory means broken image
   URLs on existing products.
