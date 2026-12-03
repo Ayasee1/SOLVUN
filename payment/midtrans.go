@@ -47,7 +47,9 @@ func quietLogger(client midtrans.HttpClient) {
 	}
 }
 
-func (g *MidtransGateway) Charge(order model.UserOrder) (*ChargeResult, error) {
+// chargeRequest builds the Snap transaction. It is separate from Charge so the
+// redirect URL can be tested without calling Midtrans.
+func (g *MidtransGateway) chargeRequest(order model.UserOrder) *snap.Request {
 	items := make([]midtrans.ItemDetails, 0, len(order.OrderItem)+1)
 	for _, item := range order.OrderItem {
 		items = append(items, midtrans.ItemDetails{
@@ -89,13 +91,19 @@ func (g *MidtransGateway) Charge(order model.UserOrder) (*ChargeResult, error) {
 		req.Expiry = &snap.ExpiryDetails{Unit: "minute", Duration: int64(g.expiryMinutes)}
 	}
 	if g.storeBaseURL != "" {
-		// send the customer back to our own order page after paying
+		// Send the customer back to their order page after paying. The page
+		// requires the guest token, so the redirect must carry it just like
+		// the links in the order emails do.
 		req.Callbacks = &snap.Callbacks{
-			Finish: g.storeBaseURL + "/order/" + order.ID.String(),
+			Finish: order.OrderPageLink(g.storeBaseURL),
 		}
 	}
 
-	resp, mErr := g.snap.CreateTransaction(req)
+	return req
+}
+
+func (g *MidtransGateway) Charge(order model.UserOrder) (*ChargeResult, error) {
+	resp, mErr := g.snap.CreateTransaction(g.chargeRequest(order))
 	if mErr != nil {
 		return nil, errors.New(mErr.GetMessage())
 	}
