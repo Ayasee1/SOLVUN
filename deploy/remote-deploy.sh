@@ -59,7 +59,6 @@ fi
 cleanup() {
     rm -f "$BINARY" "$BINARY.sha256" "$PREVIOUS_BINARY"
 }
-trap cleanup EXIT
 
 # systemd --user needs the runtime dir when called over SSH.
 export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
@@ -104,6 +103,7 @@ fail() {
     if [ "$CHANGED" = "1" ]; then
         rollback || true
     fi
+    cleanup
     exit 1
 }
 
@@ -135,6 +135,7 @@ fi
 
 if health "$SHA"; then
     log "deployed $SHA (build verified on /health)"
+    cleanup
     exit 0
 fi
 
