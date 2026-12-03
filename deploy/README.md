@@ -181,6 +181,48 @@ nginx is the sole client. If the API is ever exposed directly, set it back to
 `false`; otherwise callers can spoof `X-Forwarded-For` and dodge the sign-in
 rate limit.
 
+## 5b. Postgres on a small VPS
+
+The API already limits itself: the pool opens at most 8 connections, every
+connection sets `statement_timeout`, `lock_timeout`, and
+`idle_in_transaction_session_timeout`, and the service unit sets
+`GOMEMLIMIT=256MiB`. Match Postgres to the VPS size as well.
+
+```bash
+# use postgres-512mb.conf instead on a 512 MB VPS
+sudo install -m 644 deploy/postgres-1gb.conf \
+  /etc/postgresql/16/main/conf.d/zz-solvun.conf
+sudo systemctl restart postgresql
+
+sudo -u postgres psql -c "show shared_buffers; show work_mem; show max_connections;"
+```
+
+The version in the path (`16`) is the package version on Ubuntu 24.04; adjust it
+if the VPS ships a different major. If `conf.d` is not included by the distro's
+`postgresql.conf`, append the same values to that file instead.
+
+On a 512 MB–1 GB VPS add swap so a backup or invoice spike cannot trigger the
+OOM killer:
+
+```bash
+sudo fallocate -l 2G /swapfile
+sudo chmod 600 /swapfile
+sudo mkswap /swapfile
+sudo swapon /swapfile
+echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
+sudo sysctl vm.swappiness=10
+```
+
+Expected idle use is roughly **80–150 MB for Postgres** and **30–60 MB for the
+API**. Do not run Docker, a control panel, or a second database on the same
+512 MB–1 GB host. Check the actual numbers with:
+
+```bash
+free -m
+ps -u postgres -o pid,rss,cmd --sort=-rss | head
+systemctl --user show golearn-staging -p MainPID
+```
+
 ## 6. Webhooks
 
 Point the providers at the public host, not at the internal port:

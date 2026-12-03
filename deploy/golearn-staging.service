@@ -15,6 +15,11 @@ Restart=on-failure
 RestartSec=2
 TimeoutStopSec=20
 
+# Soft heap limit for the Go runtime. 256MiB is comfortable on a 1GB VPS;
+# lower it to 160MiB if the VPS has 512MB. The GC gets more aggressive as the
+# heap approaches this instead of letting the kernel OOM-kill the process.
+Environment=GOMEMLIMIT=256MiB
+
 # The API only reads the clone and writes uploaded images.
 NoNewPrivileges=yes
 PrivateTmp=yes

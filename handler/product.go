@@ -51,6 +51,7 @@ func (h *ProductHandler) GetProducts(c *fiber.Ctx) error {
 		})
 	}
 
+	needle := strings.ToLower(name)
 	var products []model.Product
 	for _, product := range all {
 		// Sold-out pieces stay in the catalogue so the shop can show them with
@@ -59,7 +60,7 @@ func (h *ProductHandler) GetProducts(c *fiber.Ctx) error {
 		if !includeUnavailable && !product.IsAvailable && product.Stock > 0 {
 			continue
 		}
-		if name == "" || strings.Contains(strings.ToLower(product.Name), strings.ToLower(name)) {
+		if needle == "" || strings.Contains(strings.ToLower(product.Name), needle) {
 			products = append(products, product)
 		}
 	}

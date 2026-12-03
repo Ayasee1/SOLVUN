@@ -5,15 +5,60 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"golearn/model"
 )
 
+// Pool limits are sized for a single small VPS, not a large server. Postgres
+// keeps a backend process per connection, so a 100-connection default wastes
+// memory even when the store is idle. Eight is far more than this workload
+// needs, while still leaving room for a slow query and the admin dashboard.
+const (
+	maxPoolConns    = 8
+	minIdleConns    = 1
+	poolQueryLimit  = 30 * time.Second
+	poolLockLimit   = 10 * time.Second
+	poolIdleTimeout = 30 * time.Second
+)
+
+// poolConfig builds the connection settings before any connection is opened.
+// It is separate from NewPool so the limits can be tested without a server.
+func poolConfig(dsn string) (*pgxpool.Config, error) {
+	config, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		return nil, fmt.Errorf("parse database config: %w", err)
+	}
+
+	config.MaxConns = maxPoolConns
+	config.MinIdleConns = minIdleConns
+	config.MaxConnLifetime = 30 * time.Minute
+	config.MaxConnLifetimeJitter = 5 * time.Minute
+	config.MaxConnIdleTime = 5 * time.Minute
+	config.HealthCheckPeriod = time.Minute
+	config.PingTimeout = 5 * time.Second
+
+	// These are enforced by Postgres itself, so a leaked transaction or a
+	// query that hangs cannot hold a connection and its memory forever. The
+	// repositories also use a 5 second context timeout per query.
+	config.ConnConfig.RuntimeParams["application_name"] = "solvun"
+	config.ConnConfig.RuntimeParams["statement_timeout"] = poolQueryLimit.String()
+	config.ConnConfig.RuntimeParams["lock_timeout"] = poolLockLimit.String()
+	config.ConnConfig.RuntimeParams["idle_in_transaction_session_timeout"] = poolIdleTimeout.String()
+
+	return config, nil
+}
+
 // NewPool creates a Postgres connection pool and verifies connectivity.
 func NewPool(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
-	pool, err := pgxpool.New(ctx, dsn)
+	config, err := poolConfig(dsn)
+	if err != nil {
+		return nil, err
+	}
+
+	pool, err := pgxpool.NewWithConfig(ctx, config)
 	if err != nil {
 		return nil, fmt.Errorf("create pool: %w", err)
 	}
@@ -78,6 +123,13 @@ ALTER TABLE orders ADD COLUMN IF NOT EXISTS shipment_last_attempt_at TIMESTAMPTZ
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS client_ip TEXT;
 
 CREATE INDEX IF NOT EXISTS orders_status_idx ON orders (status);
+
+-- The unpaid-order limits run on every checkout and count pending/expired
+-- rows by email or client IP; the sweeper scans pending rows by age. These
+-- indexes keep those checks from scanning the whole orders table as it grows.
+CREATE INDEX IF NOT EXISTS orders_email_status_idx ON orders (lower(email), status);
+CREATE INDEX IF NOT EXISTS orders_client_ip_status_idx ON orders (client_ip, status);
+CREATE INDEX IF NOT EXISTS orders_status_created_idx ON orders (status, created_at);
 
 -- products created from the dashboard get their id from this sequence; the
 -- catalog seed still uses explicit ids and syncs the sequence afterwards.
