@@ -535,6 +535,8 @@ MIDTRANS_* + SHIPPING_* (sandbox first)
 ### 5. Easy to forget
 
 - [ ] `MEDIA_DIR` set **and** the directory owned by the service user.
+- [ ] Midtrans **Notification URL** is `https://shop.example.com/api/orders/notification`
+      (Payment → Settings → Notification URL) and production mode is active.
 - [ ] Biteship webhook URL ends with `?token=<BITESHIP_WEBHOOK_TOKEN>`.
 - [ ] Admin sign-in is disabled while `ADMIN_EMAIL`/`ADMIN_PASSWORD_HASH` are empty.
 - [ ] `STORE_BASE_URL` and `CORS_ORIGINS` use the real HTTPS origins, not `*`.

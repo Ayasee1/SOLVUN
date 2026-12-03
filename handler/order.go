@@ -126,7 +126,7 @@ func newAccessToken() (string, error) {
 // orderPageURL is the public page the customer can open to follow the order. The
 // token is what authorises the page: the order id alone reveals nothing.
 func (h *OrderHandler) orderPageURL(order model.UserOrder) string {
-	return h.storeBaseURL + "/order/" + order.ID.String() + "?t=" + url.QueryEscape(order.AccessToken)
+	return order.OrderPageLink(h.storeBaseURL)
 }
 
 // invoiceURL is the guest download link for the invoice PDF.

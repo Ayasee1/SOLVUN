@@ -1,6 +1,7 @@
 package model
 
 import (
+	"net/url"
 	"strings"
 	"time"
 
@@ -247,4 +248,15 @@ type UserOrder struct {
 	ShipmentAttempts      int        `json:"shipment_attempts,omitempty"`
 	ShipmentLastAttemptAt *time.Time `json:"shipment_last_attempt_at,omitempty"`
 	CreatedAt             time.Time  `json:"created_at"`
+}
+
+// OrderPageLink is the guest page for this order on the storefront. The access
+// token authorises the page, so every link to it must carry one. The payment
+// redirect and the emails share this method so they cannot drift apart.
+func (o UserOrder) OrderPageLink(baseURL string) string {
+	link := strings.TrimRight(baseURL, "/") + "/order/" + o.ID.String()
+	if o.AccessToken == "" {
+		return link
+	}
+	return link + "?t=" + url.QueryEscape(o.AccessToken)
 }
