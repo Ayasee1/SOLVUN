@@ -104,7 +104,7 @@ previous run for that branch.
 
 | Job | What it does |
 | --- | --- |
-| `backend` | `gofmt -l`, `go vet`, `go test -race -count=1 ./...`, `go build ./...`; on `main` also builds the deployable `linux/amd64` binary with the SHA baked in |
+| `backend` | `actionlint`, `shellcheck`, `gofmt -l`, `go vet`, `go test -race -count=1 ./...`, `go build ./...`; on `main` also builds the deployable `linux/amd64` binary with the SHA baked in |
 | `storefront` | `bun install --frozen-lockfile`, `bun run build`, uploads `web/dist` |
 | `admin` | `bun install --frozen-lockfile`, `bun run lint`, `format:check`, build, uploads `admin/dist` |
 | `admin-tests` | installs Playwright Chromium, runs the Vitest browser suite |

@@ -130,7 +130,8 @@ jobs:
           sha256sum -c golearn.sha256
 
           cp -R ../catalog catalog
-          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.tmp
+          mv SHA256SUMS.tmp SHA256SUMS
           sha256sum -c --quiet SHA256SUMS
           du -sh .
 
@@ -203,6 +204,7 @@ jobs:
           DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
         run: |
           set -euo pipefail
+          # shellcheck disable=SC2029 # DEPLOY_PATH is validated above and must expand here
           ssh deploy-target "mkdir -p '$DEPLOY_PATH/.deploy'"
           rsync -azs -e ssh release/golearn release/golearn.sha256 \
             "deploy-target:$DEPLOY_PATH/.deploy/"
@@ -216,6 +218,7 @@ jobs:
           DEPLOY_SERVICE: ${{ vars.DEPLOY_SERVICE || 'golearn-staging' }}
         run: |
           set -euo pipefail
+          # shellcheck disable=SC2029 # arguments are validated above and must expand here
           ssh deploy-target \
             "bash -s -- '${{ steps.target.outputs.sha }}' '$DEPLOY_PATH' '$DEPLOY_PATH/.deploy/golearn' '$DEPLOY_SERVICE'" \
             < deploy/remote-deploy.sh
