@@ -318,3 +318,41 @@ func TestPostgresAnalyticsIgnoresLegacyProviderFee(t *testing.T) {
 		t.Errorf("legacy fee leaked into cost model: %+v", costModel.Buckets)
 	}
 }
+
+func TestPostgresAnalyticsTrustsHistoricShipmentFee(t *testing.T) {
+	pool, orders := postgresSettleRepo(t)
+	now := time.Now()
+	order := model.UserOrder{
+		ID:           uuid.New(),
+		Username:     "Historic fee",
+		Status:       model.OrderStatusPaid,
+		Total:        20000,
+		ShippingCost: 10000,
+		Courier:      "jne",
+		CreatedAt:    now,
+		Address:      model.Address{City: "Bandung", State: "Jawa Barat", ZipCode: "40123"},
+		OrderItem: []model.Item{
+			{ID: 1, NameItem: "A", Price: 10000, Qty: 2, WeightGram: 500, CostPrice: 500},
+		},
+		Shipment: &model.ShipmentInfo{
+			ProviderID: "provider", ProviderFee: 4000, FeeDifference: -6000,
+			FeeSource: "shipment_fee_legacy",
+		},
+	}
+	if err := orders.Save(order); err != nil {
+		t.Fatal(err)
+	}
+
+	analytics := NewPostgresAnalyticsRepository(pool)
+	summary, err := analytics.Summary(now.Add(-time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if summary.ProviderFee != 4000 || summary.ProviderFeeOrders != 1 {
+		t.Errorf("historic shipment fee was not trusted: %+v", summary)
+	}
+	// 20000 revenue - 1000 COGS - 4000 provider fee.
+	if summary.CM != 15000 {
+		t.Errorf("CM = %d, want 15000", summary.CM)
+	}
+}
