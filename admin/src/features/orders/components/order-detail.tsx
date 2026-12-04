@@ -395,6 +395,27 @@ export function OrderDetail({ orderId }: { orderId: string }) {
                           {order.shipment.status || '-'}
                         </Badge>
                       </div>
+                      {typeof order.shipment.provider_fee === 'number' && (
+                        <div className='flex items-center justify-between'>
+                          <span className='text-muted-foreground'>
+                            Provider fee
+                          </span>
+                          <span>
+                            {rupiah.format(order.shipment.provider_fee)}
+                          </span>
+                        </div>
+                      )}
+                      {typeof order.shipment.fee_difference === 'number' &&
+                        order.shipment.fee_difference !== 0 && (
+                          <div className='flex items-center justify-between'>
+                            <span className='text-muted-foreground'>
+                              Fee difference
+                            </span>
+                            <span className='font-medium'>
+                              {rupiah.format(order.shipment.fee_difference)}
+                            </span>
+                          </div>
+                        )}
                       {order.shipment.provider_id && (
                         <div className='pt-1 font-mono text-xs text-muted-foreground'>
                           {order.shipment.provider_id}

@@ -272,11 +272,11 @@ Point the providers at the public host, not at the internal port:
   Biteship sends from **43.218.194.247**; allow it through the firewall/WAF.
 - **Retries are off by default.** Enable 1–3 retries in the webhook settings;
   otherwise a missed `order.status` leaves the order page stale.
-- **`order.price` is not reconciled by this app.** Biteship can change the
-  shipment price when the measured weight differs from the order weight. The
-  customer has already paid, so decide whether the business absorbs the
-  difference or whether ops should follow it up; the webhook is delivered but
-  currently ignored beyond `order.status` tracking.
+- **`order.price` is recorded, not charged.** Biteship can change the shipment
+  price when the measured weight differs. The webhook stores the provider fee
+  and the difference from what the customer paid, and the admin order page shows
+  both. The customer has already paid, so the business still decides whether to
+  absorb the difference or follow it up with them.
 
 ## 7. Verify
 

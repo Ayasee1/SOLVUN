@@ -791,10 +791,12 @@ func (h *OrderHandler) ShippingNotification(c *fiber.Ctx) error {
 	}
 
 	var payload struct {
-		Event     string `json:"event"`
-		OrderID   string `json:"order_id"`
-		Status    string `json:"status"`
-		WaybillID string `json:"courier_waybill_id"`
+		Event       string `json:"event"`
+		OrderID     string `json:"order_id"`
+		Status      string `json:"status"`
+		WaybillID   string `json:"courier_waybill_id"`
+		Price       int    `json:"price"`
+		ShipmentFee int    `json:"shipment_fee"`
 	}
 	if err := c.BodyParser(&payload); err != nil || payload.OrderID == "" {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
@@ -842,6 +844,11 @@ func (h *OrderHandler) ShippingNotification(c *fiber.Ctx) error {
 		Status:     shipment.Status,
 		History:    toShipmentEvents(shipment.History),
 	}
+	applyShippingFee(*order, &info, payload.Event, payload.Price, payload.ShipmentFee, time.Now())
+	if payload.Event == "order.price" {
+		log.Printf("shipping fee for order %s: paid %d, provider %d, difference %d",
+			order.ID, order.ShippingCost, info.ProviderFee, info.FeeDifference)
+	}
 	if err := h.orderRepo.SetShipment(order.ID, info); err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 			"error": "Failed to update shipment",
@@ -857,6 +864,27 @@ func (h *OrderHandler) ShippingNotification(c *fiber.Ctx) error {
 	}
 
 	return c.SendString("ok")
+}
+
+// applyShippingFee preserves the fee already recorded and updates it when the
+// provider reports an order.price event. It never changes what the customer was
+// charged; the difference is for the operator to review.
+func applyShippingFee(order model.UserOrder, info *model.ShipmentInfo, event string, price, shipmentFee int, now time.Time) {
+	if order.Shipment != nil {
+		info.ProviderFee = order.Shipment.ProviderFee
+		info.FeeDifference = order.Shipment.FeeDifference
+		info.FeeUpdatedAt = order.Shipment.FeeUpdatedAt
+	}
+	if event != "order.price" {
+		return
+	}
+	fee := shipmentFee
+	if fee == 0 {
+		fee = price
+	}
+	info.ProviderFee = fee
+	info.FeeDifference = fee - order.ShippingCost
+	info.FeeUpdatedAt = &now
 }
 
 // RetryShipment (admin) creates the provider shipment for a paid order that does
