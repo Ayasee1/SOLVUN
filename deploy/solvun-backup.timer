@@ -1,0 +1,12 @@
+[Unit]
+Description=Daily Solvun backup
+
+[Timer]
+# 03:30 local time, after the nightly traffic trough; a missed run (VPS off)
+# starts once the timer is back.
+OnCalendar=*-*-* 03:30:00
+Persistent=true
+RandomizedDelaySec=10m
+
+[Install]
+WantedBy=timers.target

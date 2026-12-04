@@ -1,0 +1,12 @@
+[Unit]
+Description=Solvun database and media backup
+Documentation=https://github.com/Ayasee1/SOLVUN
+After=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=%h/developer/golearn-staging/.env
+ExecStart=/bin/bash %h/developer/golearn-staging/deploy/backup.sh
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=1h
