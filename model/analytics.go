@@ -37,8 +37,12 @@ type AnalyticsSummary struct {
 	FeeDifference int    `json:"fee_difference"`
 	Subsidy       int    `json:"subsidy"`
 	Refunds       int    `json:"refunds"`
-	GrossMargin   int    `json:"gross_margin"`
-	CM            int    `json:"cm"`
+	// Estimated gateway fees snapshotted at settlement, and how many paid
+	// orders have a non-zero fee. CM subtracts the fee that was recorded.
+	PaymentFee       int `json:"payment_fee"`
+	PaymentFeeOrders int `json:"payment_fee_orders"`
+	GrossMargin      int `json:"gross_margin"`
+	CM               int `json:"cm"`
 	// Paid line items and how many of them have a cost price. CM is only
 	// trustworthy when every paid line is priced; the admin shows a warning
 	// otherwise.

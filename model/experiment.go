@@ -40,6 +40,7 @@ type VariantReport struct {
 	Revenue      int    `json:"revenue"`
 	COGS         int    `json:"cogs"`
 	Subsidy      int    `json:"subsidy"`
+	PaymentFee   int    `json:"payment_fee"`
 	Refunded     int    `json:"refunded"`
 	RefundAmount int    `json:"refund_amount"`
 	ShipFailed   int    `json:"shipment_failed"`

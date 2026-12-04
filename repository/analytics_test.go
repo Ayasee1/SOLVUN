@@ -32,8 +32,9 @@ func TestPostgresAnalyticsSummary(t *testing.T) {
 			// A second paid line without HPP lowers coverage without changing COGS.
 			{ID: 2, NameItem: "B", Price: 0, Qty: 1, TotalPrice: 0, CostPrice: 0},
 		},
-		Shipment: &model.ShipmentInfo{ProviderID: "provider-1", ProviderFee: 4000, FeeDifference: -6000},
-		Refund:   &model.RefundInfo{Key: "refund-1", Amount: 2000, RefundedAt: time.Now()},
+		Shipment:   &model.ShipmentInfo{ProviderID: "provider-1", ProviderFee: 4000, FeeDifference: -6000},
+		Refund:     &model.RefundInfo{Key: "refund-1", Amount: 2000, RefundedAt: time.Now()},
+		PaymentFee: 300,
 	}
 	if err := orders.Save(order); err != nil {
 		t.Fatal(err)
@@ -70,12 +71,15 @@ func TestPostgresAnalyticsSummary(t *testing.T) {
 	if summary.Refunds != 2000 {
 		t.Errorf("refunds = %d, want 2000", summary.Refunds)
 	}
-	// 12000 revenue - 1000 COGS - 4000 provider fee - 2000 refund
-	if summary.CM != 5000 {
-		t.Errorf("CM = %d, want 5000", summary.CM)
+	// 12000 revenue - 1000 COGS - 4000 provider fee - 2000 refund - 300 fee
+	if summary.CM != 4700 {
+		t.Errorf("CM = %d, want 4700", summary.CM)
 	}
-	if summary.AOV != 12000 || summary.CMperOrder != 5000 {
+	if summary.AOV != 12000 || summary.CMperOrder != 4700 {
 		t.Errorf("AOV/CM per order = %d/%d", summary.AOV, summary.CMperOrder)
+	}
+	if summary.PaymentFee != 300 || summary.PaymentFeeOrders != 1 {
+		t.Errorf("payment fee = %d across %d orders, want 300/1", summary.PaymentFee, summary.PaymentFeeOrders)
 	}
 	if summary.PaidLines != 2 || summary.PricedLines != 1 || summary.COGSCoveragePct != 50 {
 		t.Errorf("COGS coverage = %d/%d (%d%%), want 1/2 (50%%)",

@@ -101,6 +101,9 @@ type OrderRepository interface {
 	// touched. That is what keeps a crash from leaving a paid order without
 	// stock (or stock without a paid order).
 	SettlePaid(id uuid.UUID, from model.OrderStatus, info model.PaymentInfo, stock map[int]int, reserveStock bool) (*model.UserOrder, SettleOutcome, error)
+	// SetPaymentFee stores the gateway fee snapshot after settlement. Fee
+	// recording must never block a paid order, so callers log and continue.
+	SetPaymentFee(id uuid.UUID, fee int) error
 	SetAccessToken(id uuid.UUID, token string) error
 	SetShipment(id uuid.UUID, info model.ShipmentInfo) error
 	FindByShipmentProviderID(providerID string) (*model.UserOrder, error)
@@ -429,6 +432,20 @@ func (r *MemoryOrderRepository) SettlePaid(id uuid.UUID, from model.OrderStatus,
 	}
 
 	return order, SettleClaimed, nil
+}
+
+// SetPaymentFee stores the estimated gateway fee on a settled order.
+func (r *MemoryOrderRepository) SetPaymentFee(id uuid.UUID, fee int) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	for i := range r.orders {
+		if r.orders[i].ID == id {
+			r.orders[i].PaymentFee = fee
+			return nil
+		}
+	}
+	return ErrOrderNotFound
 }
 
 // TransitionStatusWithRefund moves an order and records the refund atomically.

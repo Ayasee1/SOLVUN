@@ -154,12 +154,15 @@ func (r *PostgresAnalyticsRepository) Summary(since time.Time) (model.AnalyticsS
 			COALESCE(sum(COALESCE((shipment->>'provider_fee')::bigint, 0)) FILTER (WHERE status = 'paid'), 0)::bigint,
 			COALESCE(sum(COALESCE((shipment->>'fee_difference')::bigint, 0)) FILTER (WHERE status = 'paid'), 0)::bigint,
 			COALESCE(sum(COALESCE((refund->>'amount')::bigint, 0)) FILTER (WHERE status = 'paid' AND refund IS NOT NULL), 0)::bigint,
+			COALESCE(sum(payment_fee) FILTER (WHERE status = 'paid'), 0)::bigint,
+			count(*) FILTER (WHERE status = 'paid' AND payment_fee > 0),
 			COALESCE(sum(COALESCE((shipment->>'provider_fee')::bigint, shipping_cost)) FILTER (WHERE status = 'paid'), 0)::bigint
 		FROM orders
 		WHERE created_at >= $1`, since).
 		Scan(&summary.Funnel.Orders, &summary.PaidOrders, &summary.Revenue,
 			&summary.ShippingCost, &summary.Subsidy, &summary.ProviderFee,
-			&summary.FeeDifference, &summary.Refunds, &providerCost); err != nil {
+			&summary.FeeDifference, &summary.Refunds, &summary.PaymentFee,
+			&summary.PaymentFeeOrders, &providerCost); err != nil {
 		return model.AnalyticsSummary{}, err
 	}
 	summary.Funnel.Paid = summary.PaidOrders
@@ -190,7 +193,7 @@ func (r *PostgresAnalyticsRepository) Summary(since time.Time) (model.AnalyticsS
 	}
 
 	summary.GrossMargin = summary.Revenue - summary.COGS
-	summary.CM = summary.GrossMargin - providerCost - summary.Refunds
+	summary.CM = summary.GrossMargin - providerCost - summary.Refunds - summary.PaymentFee
 	if summary.PaidOrders > 0 {
 		summary.AOV = summary.Revenue / summary.PaidOrders
 		summary.CMperOrder = summary.CM / summary.PaidOrders

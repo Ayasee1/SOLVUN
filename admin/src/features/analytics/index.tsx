@@ -209,6 +209,11 @@ export function Analytics() {
                 value={rupiah.format(data.fee_difference)}
               />
               <Stat label='Refunds' value={rupiah.format(data.refunds)} />
+              <Stat
+                label='Payment gateway fee'
+                value={rupiah.format(data.payment_fee)}
+                hint={`${data.payment_fee_orders} of ${data.paid_orders} paid orders have a fee`}
+              />
             </div>
 
             {data.cogs_coverage_pct < 100 ? (
@@ -251,8 +256,10 @@ export function Analytics() {
                   are subtracted; fully refunded orders leave revenue.
                 </p>
                 <p>
-                  Payment-gateway fees are not stored yet, so real CM will be
-                  slightly lower.
+                  Gateway fees are an estimate from the fee schedule in Settings
+                  → Payment fees, snapshotted when the order was paid. If a
+                  method is not configured its fee is zero and CM is overstated;
+                  the “paid orders have a fee” hint shows the coverage.
                 </p>
               </CardContent>
             </Card>
