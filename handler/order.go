@@ -480,10 +480,7 @@ func (h *OrderHandler) resolveShipping(address model.Address, weight, subtotal i
 		return shipping.Rate{}, err
 	}
 
-	policy := shipping.Policy{}
-	if h.shippingPolicy != nil {
-		policy, _ = h.shippingPolicy.Get()
-	}
+	policy := resolveActivePolicy(h.shippingPolicy, subtotal, weight, address.ZipCode, time.Now())
 	policy, _ = applyShippingExperiment(h.experiments, sessionID, policy)
 	rates = shipping.ApplyPolicy(rates, policy, subtotal, weight, address.ZipCode)
 

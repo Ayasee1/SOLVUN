@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"strings"
+	"time"
 
 	"github.com/gofiber/fiber/v2"
 
@@ -128,10 +129,7 @@ func (h *ShippingHandler) Rates(c *fiber.Ctx) error {
 		})
 	}
 
-	policy := shipping.Policy{}
-	if h.policy != nil {
-		policy, _ = h.policy.Get()
-	}
+	policy := resolveActivePolicy(h.policy, subtotal, weight, req.DestinationPostalCode, time.Now())
 	policy, variant := applyShippingExperiment(h.experiments, req.SessionID, policy)
 	applied := shipping.ApplyPolicy(rates, policy, subtotal, weight, req.DestinationPostalCode)
 
