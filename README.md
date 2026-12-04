@@ -464,11 +464,15 @@ The Insights response therefore includes `provider_fee_orders` and
 order has a provider fee and every line has a HPP. Refunds on paid orders are
 subtracted.
 
-Biteship documents the `order.price` field as **`shippment_fee`** (two `p`). The
-webhook accepts both spellings, but never treats the `price` field as the
-courier cost: `price` is what the customer is charged. Rows written before this
-fix carry `fee_source: "legacy_price_fallback"` and are excluded from CM, the
-shipping economics table, and the expected-cost model.
+Biteship's live `order.price` payload uses **`shipment_fee`**; its documentation
+currently shows the misspelled `shippment_fee`. The webhook accepts both, but
+never treats the `price` field as the courier cost: `price` is what the customer
+is charged. The 4.000 fee in the demo came from a Biteship **webhook test**
+whose payload reported `shipment_fee: 4000`; it was not a parsing of `price`.
+Existing fees without provenance are treated as historic shipment fees
+(`shipment_fee_legacy`). Only a row explicitly marked
+`legacy_price_fallback` is excluded from CM, the shipping economics table, and
+the expected-cost model.
 
 Conversion is defined narrowly: `view → paid` counts paid sessions that also
 emitted `product_view` in the window, and `checkout → paid` counts paid sessions
