@@ -473,15 +473,21 @@ is the short list, including the things that are easy to forget.
 
 ### 1. Server
 
-Ubuntu 24.04 **amd64** (CI builds the API for `linux/amd64`; change `GOARCH`
-in `ci.yml` for ARM). Go and Bun are not needed on the VPS.
+Debian 13 or Ubuntu 24.04 on **amd64** (CI builds the API for `linux/amd64`;
+change `GOARCH` in `ci.yml` for ARM). Debian 13 ships PostgreSQL 17 and nginx
+1.26; Ubuntu 24.04 ships PostgreSQL 16. Go and Bun are not needed on the VPS.
 
 On the VPS:
 
 ```bash
 sudo apt-get update
-sudo apt-get install -y git rsync curl postgresql-client rclone
+sudo apt-get install -y git rsync curl rclone
+sudo apt-get install -y postgresql postgresql-client nginx certbot
 git clone https://github.com/Ayasee1/SOLVUN.git ~/developer/golearn-staging
+
+# local Postgres; skip if DATABASE_URL is a managed database
+sudo -u postgres createuser --pwprompt solvun
+sudo -u postgres createdb --owner=solvun solvun
 
 sudo mkdir -p /var/www/solvun/web /var/www/solvun/admin /var/www/solvun/media
 sudo chown -R "$USER": /var/www/solvun
@@ -519,7 +525,7 @@ run on the VPS console before trusting it.
 Put this in `$DEPLOY_PATH/.env` and keep it `0600`:
 
 ```env
-DATABASE_URL=postgres://...
+DATABASE_URL=postgres://solvun:<password>@127.0.0.1:5432/solvun?sslmode=disable
 ADMIN_EMAIL=owner@example.com
 ADMIN_PASSWORD_HASH=<run locally: go run ./cmd/hashpw>
 
@@ -539,6 +545,8 @@ MIDTRANS_* + SHIPPING_* (sandbox first)
 - [ ] `MEDIA_DIR/products` is writable by the service user (uploads return `503`
       when `MEDIA_DIR` is empty, and nginx returns `403` if the files are `0600`).
 - [ ] `TRUST_PROXY=true` only because nginx is the sole client of `:3001`.
+- [ ] Firewall allows only 22, 80 and 443; Postgres and the API stay on
+      localhost.
 - [ ] Postgres tuned for the VPS size (`deploy/README` 5b) and 2 GB swap added
       on a 512 MB–1 GB host.
 - [ ] `GOMEMLIMIT` matches the VPS (256MiB on 1 GB, 160MiB on 512 MB).
