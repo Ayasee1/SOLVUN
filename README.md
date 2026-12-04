@@ -281,7 +281,7 @@ Public, consumed by the storefront:
 | Method | Path | Purpose |
 | --- | --- | --- |
 | `GET` | `/health` | liveness/readiness probe |
-| `GET` | `/store/config` | Midtrans client key and environment |
+| `GET` | `/store/config` | Midtrans client key/environment and Turnstile site key |
 | `GET` | `/products`, `/products/:id` | catalog |
 | `POST` | `/cart` | price and availability check |
 | `POST` | `/shipping/rates` | courier quotes |
@@ -425,6 +425,9 @@ All variables are documented in `.env.example`. The most important ones:
 | `ADMIN_SESSION_TTL_MINUTES` | admin session lifetime (default 720) |
 | `ADMIN_COOKIE_SECURE` | mark the session cookie `Secure` (default `true`) |
 | `MIDTRANS_*` | Snap client/server keys and environment |
+| `TURNSTILE_SITE_KEY` | public widget key returned by `/store/config` |
+| `TURNSTILE_SECRET` | server-side siteverify secret; empty disables checkout verification |
+| `TURNSTILE_HOSTNAMES` | exact frontend hostnames accepted by siteverify (no localhost in production) |
 | `ORDER_PENDING_TTL_MINUTES` | how long unpaid orders keep stock reserved (default 20; keep at or above `MIDTRANS_EXPIRY_MINUTES`, a mismatch is logged at startup) |
 | `ORDER_SWEEP_INTERVAL_SECONDS` | sweeper interval (default 60) |
 | `SHIPPING_PROVIDER` | `biteship`, `flat`, or `disabled` |
@@ -545,6 +548,9 @@ MIDTRANS_* + SHIPPING_* (sandbox first)
 - [ ] `MEDIA_DIR/products` is writable by the service user (uploads return `503`
       when `MEDIA_DIR` is empty, and nginx returns `403` if the files are `0600`).
 - [ ] `TRUST_PROXY=true` only because nginx is the sole client of `:3001`.
+- [ ] `TURNSTILE_SECRET` + `TURNSTILE_SITE_KEY` set; `TURNSTILE_HOSTNAMES` is
+      the real storefront host (never `localhost`), and the widget's domain
+      list includes that host.
 - [ ] Firewall allows only 22, 80 and 443; Postgres and the API stay on
       localhost.
 - [ ] Postgres tuned for the VPS size (`deploy/README` 5b) and 2 GB swap added

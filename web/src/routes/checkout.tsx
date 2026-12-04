@@ -24,6 +24,7 @@ import {
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Skeleton } from '@/components/ui/skeleton'
 import { OrderSummary } from '@/components/checkout/order-summary'
+import { Turnstile, type TurnstileHandle } from '@/components/turnstile'
 import {
   MapPicker,
   forwardGeocode,
@@ -55,7 +56,12 @@ type Form = {
 
 type Errors = Partial<Record<keyof Form | 'shipping', string>>
 
-type StoreConfig = { midtrans_client_key: string; midtrans_env: string }
+type StoreConfig = {
+  midtrans_client_key: string
+  midtrans_env: string
+  turnstile_site_key?: string
+  turnstile_enabled?: boolean
+}
 type CreatedOrder = {
   id: string
   total: number
@@ -111,16 +117,40 @@ function Checkout() {
   const [locating, setLocating] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [payment, setPayment] = useState<CreatedOrder | null>(null)
+  const [storeConfig, setStoreConfig] = useState<StoreConfig | null>(null)
+  const [turnstileToken, setTurnstileToken] = useState('')
+  const [turnstileError, setTurnstileError] = useState(false)
+  const [turnstileRetry, setTurnstileRetry] = useState(0)
   const [autoFilled, setAutoFilled] = useState<AutoFilledAddress>(
     draft.autoFilled ?? {}
   )
   const [filling, setFilling] = useState(false)
   const formRef = useRef<HTMLFormElement>(null)
+  const turnstileRef = useRef<TurnstileHandle>(null)
   const stockNoticeShown = useRef(false)
   const latestForm = useRef(form)
   latestForm.current = form
   const latestAutoFilled = useRef(autoFilled)
   latestAutoFilled.current = autoFilled
+
+  const turnstileEnabled = Boolean(
+    storeConfig?.turnstile_enabled && storeConfig.turnstile_site_key
+  )
+
+  useEffect(() => {
+    let cancelled = false
+    api
+      .get<StoreConfig>('/store/config')
+      .then((config) => {
+        if (!cancelled) setStoreConfig(config)
+      })
+      .catch(() => {
+        // Checkout still works for deployments that have not enabled Turnstile.
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   const selectedRate = useMemo(
     () => rates.find((rate) => key(rate) === selected),
@@ -345,6 +375,14 @@ function Checkout() {
       return
     }
 
+    if (turnstileEnabled && !turnstileToken) {
+      toast.error('Please complete the verification before paying.')
+      document
+        .getElementById('turnstile-verification')
+        ?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      return
+    }
+
     setSubmitting(true)
     try {
       const order = await api.post<CreatedOrder>('/orders', {
@@ -368,6 +406,7 @@ function Checkout() {
           id: item.product_id,
           qty: item.qty,
         })),
+        'cf-turnstile-response': turnstileToken,
       })
 
       clear()
@@ -380,6 +419,8 @@ function Checkout() {
           ? error.message
           : 'Could not create the order, please try again'
       )
+      setTurnstileToken('')
+      turnstileRef.current?.reset()
       setSubmitting(false)
     }
   }
@@ -811,6 +852,61 @@ function Checkout() {
             </div>
           </Section>
 
+          {turnstileEnabled && (
+            <Section
+              step={4}
+              title='Verification'
+              description='Confirm you are a person before we reserve stock and start payment.'
+            >
+              <div
+                id='turnstile-verification'
+                className='rounded-xl border bg-muted/20 p-4'
+              >
+                {turnstileError ? (
+                  <div className='space-y-3'>
+                    <p className='text-sm font-medium'>
+                      Verification could not load.
+                    </p>
+                    <p className='text-muted-foreground text-xs'>
+                      Check your connection or disable the ad blocker, then try
+                      again.
+                    </p>
+                    <Button
+                      type='button'
+                      variant='outline'
+                      size='sm'
+                      onClick={() => {
+                        setTurnstileError(false)
+                        setTurnstileToken('')
+                        setTurnstileRetry((value) => value + 1)
+                      }}
+                    >
+                      Retry verification
+                    </Button>
+                  </div>
+                ) : (
+                  <Turnstile
+                    key={turnstileRetry}
+                    ref={turnstileRef}
+                    siteKey={storeConfig?.turnstile_site_key ?? ''}
+                    action='checkout'
+                    onToken={(token) => {
+                      setTurnstileToken(token)
+                      if (token) setTurnstileError(false)
+                    }}
+                    onError={() => {
+                      setTurnstileToken('')
+                      setTurnstileError(true)
+                    }}
+                  />
+                )}
+                <p className='text-muted-foreground mt-3 text-xs'>
+                  Protected by Cloudflare Turnstile.
+                </p>
+              </div>
+            </Section>
+          )}
+
           <div className='text-muted-foreground flex flex-wrap items-center gap-x-6 gap-y-2 rounded-2xl border border-dashed px-5 py-4 text-xs'>
             <span className='flex items-center gap-1.5'>
               <Lock className='size-3.5' />
@@ -839,7 +935,9 @@ function Checkout() {
                 <Button
                   type='button'
                   className='h-11 w-full'
-                  disabled={submitting}
+                  disabled={
+                    submitting || (turnstileEnabled && !turnstileToken)
+                  }
                   onClick={() => void pay()}
                 >
                   {submitting ? (
@@ -875,7 +973,9 @@ function Checkout() {
           <Button
             type='button'
             className='h-11 min-w-36'
-            disabled={submitting}
+            disabled={
+              submitting || (turnstileEnabled && !turnstileToken)
+            }
             onClick={() => void pay()}
           >
             {submitting ? (

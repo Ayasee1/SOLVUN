@@ -31,6 +31,8 @@ import (
 	"golearn/handler"
 	// model
 	"golearn/model"
+	// turnstile
+	"golearn/turnstile"
 	// notification
 	"golearn/notification"
 	// payment
@@ -145,7 +147,27 @@ func main() {
 		log.Println("warning: BITESHIP_WEBHOOK_TOKEN is empty; the shipping webhook accepts any caller")
 	}
 	shippingHandler := handler.NewShippingHandler(shippingProvider, productRepo)
-	storeConfigHandler := handler.NewStoreConfigHandler(cfg.MidtransClientKey, cfg.MidtransEnv)
+
+	turnstileEnabled := false
+	if cfg.TurnstileSecret != "" {
+		if cfg.TurnstileSiteKey == "" || len(cfg.TurnstileHostnames) == 0 {
+			log.Fatal("TURNSTILE_SECRET is set but TURNSTILE_SITE_KEY or TURNSTILE_HOSTNAMES is empty")
+		}
+		orderHandler.SetTurnstileVerifier(
+			turnstile.NewClient(cfg.TurnstileSecret, cfg.TurnstileHostnames, 10*time.Second),
+		)
+		turnstileEnabled = true
+		log.Printf("turnstile enabled for hostnames %v", cfg.TurnstileHostnames)
+	} else if cfg.TurnstileSiteKey != "" {
+		log.Println("warning: TURNSTILE_SITE_KEY is set but TURNSTILE_SECRET is empty; checkout verification is disabled")
+	}
+
+	storeConfigHandler := handler.NewStoreConfigHandler(
+		cfg.MidtransClientKey,
+		cfg.MidtransEnv,
+		cfg.TurnstileSiteKey,
+		turnstileEnabled,
+	)
 
 	// Admin sessions live in memory and are revoked on restart.
 	adminSessions := session.NewStore(time.Duration(cfg.AdminSessionTTLMinutes) * time.Minute)
