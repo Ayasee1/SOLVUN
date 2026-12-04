@@ -64,7 +64,7 @@ For an ARM VPS change `GOARCH` in the deployable-binary step of
 
 ```bash
 sudo apt-get update
-sudo apt-get install -y git rsync curl
+sudo apt-get install -y git rsync curl postgresql-client rclone
 
 git clone https://github.com/Ayasee1/SOLVUN.git ~/developer/golearn-staging
 
@@ -255,6 +255,75 @@ curl -s -D - -o /dev/null -X POST https://admin.example.com/api/admin/session \
 # The storefront must not expose admin endpoints
 curl -s -o /dev/null -w '%{http_code}\n' https://shop.example.com/api/admin/orders   # 404
 ```
+
+## 8. Backups and restore
+
+`deploy/backup.sh` writes a custom-format `pg_dump`, copies or archives
+`MEDIA_DIR`, and optionally sends both to an offsite rclone remote. It keeps
+14 daily database dumps and 3 media archives locally by default; adjust
+`BACKUP_RETENTION_DAYS` and `BACKUP_MEDIA_RETENTION_DAYS`.
+
+```bash
+sudo apt-get install -y postgresql-client rclone
+
+# Recommended: an encrypted remote (rclone crypt wrapping B2/S3/R2).
+# Configure it with `rclone config`, then put the remote in .env:
+#   BACKUP_RCLONE_REMOTE=solvun-crypt:solvun-backup
+
+mkdir -p ~/.config/systemd/user
+cp deploy/solvun-backup.service deploy/solvun-backup.timer ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now solvun-backup.timer
+```
+
+If the clone or its `.env` is not in `~/developer/golearn-staging`, update
+`EnvironmentFile` and `ExecStart` in `solvun-backup.service` the same way as the
+API unit.
+
+Check the first run and the schedule:
+
+```bash
+bash deploy/backup.sh                 # manual run
+systemctl --user list-timers solvun-backup.timer
+journalctl --user -u solvun-backup -n 50 --no-pager
+ls -lh ~/backups/solvun
+```
+
+Without `BACKUP_RCLONE_REMOTE` the media archive is on the same disk as the
+site: that is not a real backup. A remote is what makes a disk failure
+recoverable. The script copies media additively (deleted products stay in the
+remote), so use bucket lifecycle rules if you need to prune old media.
+
+### Restore drill
+
+Restore into a throwaway database first; never test on production:
+
+```bash
+createdb solvun_restore_check
+pg_restore --clean --if-exists --no-owner --no-privileges \
+  -d "postgres://.../solvun_restore_check" ~/backups/solvun/db-<timestamp>.dump
+psql "postgres://.../solvun_restore_check" -c "select count(*) from orders;"
+dropdb solvun_restore_check
+```
+
+The real restore stops the API, replaces the objects, starts the service, and
+waits for `/health` and `/products`:
+
+```bash
+CONFIRM_RESTORE=yes bash deploy/restore.sh ~/backups/solvun/db-<timestamp>.dump golearn-staging
+```
+
+Media is restored separately from the remote or the local archive:
+
+```bash
+rclone copy solvun-crypt:solvun-backup/media/ /var/www/solvun/media/
+# or: tar -C /var/www/solvun/media -xzf ~/backups/solvun/media-<timestamp>.tar.gz
+```
+
+The dumps contain customer names, addresses, emails and phone numbers. Keep the
+backup directory `0700`, use an encrypted rclone remote, and store the `.env`
+copy in a password manager rather than in the backup bucket. Run a restore
+drill once before launch and after any schema change.
 
 ## Optional: lock the dashboard to known networks
 

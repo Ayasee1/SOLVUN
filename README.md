@@ -480,7 +480,7 @@ On the VPS:
 
 ```bash
 sudo apt-get update
-sudo apt-get install -y git rsync curl
+sudo apt-get install -y git rsync curl postgresql-client rclone
 git clone https://github.com/Ayasee1/SOLVUN.git ~/developer/golearn-staging
 
 sudo mkdir -p /var/www/solvun/web /var/www/solvun/admin /var/www/solvun/media
@@ -596,7 +596,10 @@ gh secret set DEPLOY_KNOWN_HOSTS --env production < <(ssh-keyscan -t ed25519 <ho
 - [ ] Biteship webhook URL ends with `?token=<BITESHIP_WEBHOOK_TOKEN>`.
 - [ ] Admin sign-in is disabled while `ADMIN_EMAIL`/`ADMIN_PASSWORD_HASH` are empty.
 - [ ] `STORE_BASE_URL` and `CORS_ORIGINS` use the real HTTPS origins, not `*`.
-- [ ] Backups: Postgres **and** `/var/www/solvun/media` **and** `.env`.
+- [ ] `solvun-backup.timer` is enabled; the first `journalctl --user -u solvun-backup` run succeeded.
+- [ ] `BACKUP_RCLONE_REMOTE` points offsite (encrypted remote), and a restore
+      drill into a throwaway database succeeded.
+- [ ] The `.env` copy is in a password manager, not in the backup bucket.
 - [ ] Branch protection still requires the `CI` check.
 
 ## Known gaps
