@@ -57,6 +57,17 @@ export type ShippingRate = {
   description?: string
   duration?: string
   price: number
+  discount?: number
+  final_price?: number
+  free_shipping?: boolean
+}
+
+export type ShippingPolicy = {
+  enabled: boolean
+  threshold: number
+  max_subsidy: number
+  zone_prefixes?: string[]
+  max_weight_gram?: number
 }
 
 export function fetchProducts() {
@@ -71,6 +82,10 @@ export function fetchCartProducts() {
 
 export function fetchProduct(id: number) {
   return api.get<Product>(`/products/${id}`)
+}
+
+export function fetchShippingPolicy() {
+  return api.get<ShippingPolicy>('/shipping/policy')
 }
 
 export function fetchShippingRates(payload: {

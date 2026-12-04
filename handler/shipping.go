@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"strings"
 
 	"github.com/gofiber/fiber/v2"
 
@@ -14,10 +15,16 @@ import (
 type ShippingHandler struct {
 	provider shipping.Provider
 	repo     repository.ProductRepository
+	policy   repository.ShippingSettingsRepository
 }
 
 func NewShippingHandler(provider shipping.Provider, repo repository.ProductRepository) *ShippingHandler {
 	return &ShippingHandler{provider: provider, repo: repo}
+}
+
+// SetPolicyRepository enables the store's free-shipping rule.
+func (h *ShippingHandler) SetPolicyRepository(policy repository.ShippingSettingsRepository) {
+	h.policy = policy
 }
 
 type ratesRequest struct {
@@ -58,6 +65,7 @@ func (h *ShippingHandler) Rates(c *fiber.Ctx) error {
 	}
 
 	weight := 0
+	subtotal := 0
 	items := make([]shipping.ShipmentItem, 0, len(req.Items))
 	for _, item := range req.Items {
 		if item.Qty <= 0 || item.Qty > maxItemQty {
@@ -79,6 +87,7 @@ func (h *ShippingHandler) Rates(c *fiber.Ctx) error {
 		}
 
 		weight += product.WeightGram * item.Qty
+		subtotal += product.Price * item.Qty
 		items = append(items, shipping.ShipmentItem{
 			Name:       product.Name,
 			Value:      product.Price,
@@ -112,8 +121,82 @@ func (h *ShippingHandler) Rates(c *fiber.Ctx) error {
 		})
 	}
 
+	policy := shipping.Policy{}
+	if h.policy != nil {
+		policy, _ = h.policy.Get()
+	}
+	applied := shipping.ApplyPolicy(rates, policy, subtotal, weight, req.DestinationPostalCode)
+
 	return c.JSON(fiber.Map{
 		"weight_gram": weight,
-		"rates":       rates,
+		"subtotal":    subtotal,
+		"rates":       applied,
+		"free_shipping": fiber.Map{
+			"enabled":     policy.Enabled,
+			"threshold":   policy.Threshold,
+			"max_subsidy": policy.MaxSubsidy,
+			"eligible":    policy.Applies(subtotal, weight, req.DestinationPostalCode),
+		},
 	})
+}
+
+// GetPolicy exposes the active free-shipping rule to the storefront (for the
+// cart progress bar). It contains no secrets.
+func (h *ShippingHandler) GetPolicy(c *fiber.Ctx) error {
+	policy := shipping.Policy{}
+	if h.policy != nil {
+		var err error
+		policy, err = h.policy.Get()
+		if err != nil {
+			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+				"error": "Failed to load shipping policy",
+			})
+		}
+	}
+	return c.JSON(fiber.Map{
+		"enabled":         policy.Enabled,
+		"threshold":       policy.Threshold,
+		"max_subsidy":     policy.MaxSubsidy,
+		"zone_prefixes":   policy.ZonePrefixes,
+		"max_weight_gram": policy.MaxWeightGram,
+	})
+}
+
+// GetSettings and UpdateSettings are the admin endpoints behind the shipping
+// settings form. The policy is intentionally a single active row for now.
+func (h *ShippingHandler) GetSettings(c *fiber.Ctx) error {
+	return h.GetPolicy(c)
+}
+
+func (h *ShippingHandler) UpdateSettings(c *fiber.Ctx) error {
+	var policy shipping.Policy
+	if err := c.BodyParser(&policy); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"error": "Invalid request body",
+		})
+	}
+	if policy.Threshold < 0 || policy.MaxSubsidy < 0 || policy.MaxWeightGram < 0 {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"error": "threshold, max_subsidy and max_weight_gram must be >= 0",
+		})
+	}
+	if policy.Enabled && (policy.Threshold == 0 || policy.MaxSubsidy == 0) {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"error": "threshold and max_subsidy must be greater than 0 when free shipping is enabled",
+		})
+	}
+	for i := range policy.ZonePrefixes {
+		policy.ZonePrefixes[i] = strings.TrimSpace(policy.ZonePrefixes[i])
+	}
+	if h.policy == nil {
+		return c.Status(fiber.StatusServiceUnavailable).JSON(fiber.Map{
+			"error": "Shipping policy storage is not configured",
+		})
+	}
+	if err := h.policy.Update(policy); err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+			"error": "Failed to save shipping policy",
+		})
+	}
+	return h.GetPolicy(c)
 }

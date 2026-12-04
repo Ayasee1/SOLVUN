@@ -156,7 +156,7 @@ function Checkout() {
     () => rates.find((rate) => key(rate) === selected),
     [rates, selected]
   )
-  const shipping = selectedRate?.price ?? 0
+  const shipping = selectedRate?.final_price ?? selectedRate?.price ?? 0
   const total = subtotal + shipping
   const itemCount = items.reduce((sum, item) => sum + item.qty, 0)
 
@@ -840,7 +840,18 @@ function Checkout() {
                           </p>
                         </div>
                         <span className='text-sm font-semibold tabular-nums'>
-                          {formatRupiah(rate.price)}
+                          {rate.free_shipping ? (
+                            <span className='text-emerald-600'>Gratis</span>
+                          ) : (
+                            <span className='text-foreground'>
+                              {formatRupiah(rate.final_price ?? rate.price)}
+                            </span>
+                          )}
+                          {rate.discount ? (
+                            <span className='text-muted-foreground ms-2 line-through'>
+                              {formatRupiah(rate.price)}
+                            </span>
+                          ) : null}
                         </span>
                       </label>
                     )

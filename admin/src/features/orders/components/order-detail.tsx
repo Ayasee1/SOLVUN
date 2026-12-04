@@ -243,6 +243,14 @@ export function OrderDetail({ orderId }: { orderId: string }) {
                         {rupiah.format(order.shipping_cost ?? 0)}
                       </span>
                     </div>
+                    {order.shipping_subsidy ? (
+                      <div className='flex items-center justify-between text-sm text-muted-foreground'>
+                        <span>Shipping subsidy (store)</span>
+                        <span className='tabular-nums'>
+                          {rupiah.format(order.shipping_subsidy)}
+                        </span>
+                      </div>
+                    ) : null}
                     <div className='flex items-center justify-between'>
                       <span className='font-medium'>Total</span>
                       <span className='text-lg font-bold tabular-nums'>

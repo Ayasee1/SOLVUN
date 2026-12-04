@@ -87,6 +87,8 @@ type OrderHandler struct {
 	paymentServerKey string
 	// shippingWebhookToken, when set, is required on the shipping webhook.
 	shippingWebhookToken string
+	// shippingPolicy supplies the optional free-shipping rule.
+	shippingPolicy repository.ShippingSettingsRepository
 	// shipmentLocks serialize shipment creation per order. The settlement path,
 	// the admin button, and the background retrier all go through createShipment;
 	// calling the provider twice would create two shipments. Sharded so the map
@@ -124,6 +126,11 @@ func (h *OrderHandler) SetStoreOrigin(lat, lon float64, address string) {
 // is the same Midtrans server key used for API calls.
 func (h *OrderHandler) SetPaymentServerKey(key string) {
 	h.paymentServerKey = key
+}
+
+// SetShippingPolicy enables the store's free-shipping rule at order creation.
+func (h *OrderHandler) SetShippingPolicy(policy repository.ShippingSettingsRepository) {
+	h.shippingPolicy = policy
 }
 
 // SetShippingWebhookToken requires the given token on the shipping webhook, via
@@ -254,6 +261,7 @@ func (h *OrderHandler) CreateOrder(c *fiber.Ctx) error {
 	requested := map[int]int{}
 	shipmentItems := make([]shipping.ShipmentItem, 0, len(order.OrderItem))
 	total := 0
+	subtotal := 0
 	weight := 0
 	for idx := range order.OrderItem {
 		item := &order.OrderItem[idx]
@@ -279,7 +287,9 @@ func (h *OrderHandler) CreateOrder(c *fiber.Ctx) error {
 		item.Price = product.Price
 		item.TotalPrice = product.Price * item.Qty
 		item.WeightGram = product.WeightGram
+		item.CostPrice = product.CostPrice
 		requested[item.ID] += item.Qty
+		subtotal += item.TotalPrice
 		total += item.TotalPrice
 		weight += product.WeightGram * item.Qty
 		shipmentItems = append(shipmentItems, shipping.ShipmentItem{
@@ -293,7 +303,7 @@ func (h *OrderHandler) CreateOrder(c *fiber.Ctx) error {
 	// the courier is the customer's choice, but the cost always comes from the
 	// provider (re-fetched here), so a tampered price is impossible.
 	if req.Courier != "" {
-		rate, err := h.resolveShipping(order.Address, weight, shipmentItems, req.Courier, req.CourierService)
+		rate, err := h.resolveShipping(order.Address, weight, subtotal, shipmentItems, req.Courier, req.CourierService)
 		if err != nil {
 			if errors.Is(err, errShippingUnavailable) {
 				return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
@@ -308,8 +318,9 @@ func (h *OrderHandler) CreateOrder(c *fiber.Ctx) error {
 
 		order.Courier = rate.Courier
 		order.CourierService = rate.Service
-		order.ShippingCost = rate.Price
-		total += rate.Price
+		order.ShippingCost = rate.FinalPrice
+		order.ShippingSubsidy = rate.Discount
+		total += rate.FinalPrice
 	}
 
 	// check and decrement stock atomically in the repository
@@ -423,7 +434,7 @@ func (h *OrderHandler) enforceUnpaidOrderLimits(email, ip string) error {
 
 // resolveShipping asks the provider for options and returns the one the
 // customer picked, or errShippingUnavailable when it is not offered.
-func (h *OrderHandler) resolveShipping(address model.Address, weight int, items []shipping.ShipmentItem, courier, service string) (shipping.Rate, error) {
+func (h *OrderHandler) resolveShipping(address model.Address, weight, subtotal int, items []shipping.ShipmentItem, courier, service string) (shipping.Rate, error) {
 	rates, err := h.shipping.Rates(shipping.RateRequest{
 		DestinationPostalCode: address.ZipCode,
 		DestinationLat:        address.Latitude,
@@ -434,6 +445,12 @@ func (h *OrderHandler) resolveShipping(address model.Address, weight int, items 
 	if err != nil {
 		return shipping.Rate{}, err
 	}
+
+	policy := shipping.Policy{}
+	if h.shippingPolicy != nil {
+		policy, _ = h.shippingPolicy.Get()
+	}
+	rates = shipping.ApplyPolicy(rates, policy, subtotal, weight, address.ZipCode)
 
 	for _, rate := range rates {
 		if rate.Courier == courier && rate.Service == service {

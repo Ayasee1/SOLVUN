@@ -7,6 +7,7 @@ export type Product = {
   stock: number
   is_available: boolean
   weight_gram: number
+  cost_price?: number
   updated_at: string
 }
 
@@ -19,6 +20,7 @@ export type ProductInput = {
   stock: number
   is_available: boolean
   weight_gram: number
+  cost_price: number
 }
 
 export type ProductUpdate = Partial<ProductInput>

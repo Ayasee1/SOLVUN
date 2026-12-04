@@ -55,6 +55,11 @@ type Rate struct {
 	Description string `json:"description,omitempty"`
 	Duration    string `json:"duration,omitempty"`
 	Price       int    `json:"price"`
+	// Discount and FinalPrice are filled by ApplyPolicy. FinalPrice is what the
+	// customer pays for this service.
+	Discount     int  `json:"discount,omitempty"`
+	FinalPrice   int  `json:"final_price"`
+	FreeShipping bool `json:"free_shipping,omitempty"`
 }
 
 // ShipmentItem is one line sent to the provider.

@@ -15,8 +15,10 @@ type Product struct {
 	IsAvailable bool     `json:"is_available"`
 	// WeightGram is the item weight in grams, used to calculate shipping. It is
 	// a content field, so it lives in the catalog files.
-	WeightGram int       `json:"weight_gram"`
-	UpdatedAt  time.Time `json:"updated_at"`
+	WeightGram int `json:"weight_gram"`
+	// CostPrice is the HPP. It is admin-only and stripped from public responses.
+	CostPrice int       `json:"cost_price,omitempty"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 // ProductInput is the input for creating a product from the dashboard.
@@ -28,6 +30,7 @@ type ProductInput struct {
 	Stock       int      `json:"stock"`
 	IsAvailable *bool    `json:"is_available"`
 	WeightGram  int      `json:"weight_gram"`
+	CostPrice   int      `json:"cost_price"`
 }
 
 // ProductUpdate is the (partial) input for updating a product.
@@ -40,6 +43,7 @@ type ProductUpdate struct {
 	Stock       *int      `json:"stock"`
 	IsAvailable *bool     `json:"is_available"`
 	WeightGram  *int      `json:"weight_gram"`
+	CostPrice   *int      `json:"cost_price"`
 }
 
 type Catalog struct {

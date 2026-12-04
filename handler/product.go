@@ -61,7 +61,7 @@ func (h *ProductHandler) GetProducts(c *fiber.Ctx) error {
 			continue
 		}
 		if needle == "" || strings.Contains(strings.ToLower(product.Name), needle) {
-			products = append(products, product)
+			products = append(products, publicProduct(product))
 		}
 	}
 
@@ -106,7 +106,13 @@ func (h *ProductHandler) GetProductByID(c *fiber.Ctx) error {
 		})
 	}
 
-	return c.JSON(product)
+	return c.JSON(publicProduct(*product))
+}
+
+// publicProduct strips admin-only cost data before a storefront response.
+func publicProduct(product model.Product) model.Product {
+	product.CostPrice = 0
+	return product
 }
 
 // cart handler
@@ -281,6 +287,9 @@ func validateProductInput(input model.ProductInput) error {
 	if input.WeightGram < 1 || input.WeightGram > 100_000 {
 		return errors.New("weight must be between 1 and 100,000 grams")
 	}
+	if input.CostPrice < 0 || input.CostPrice > 1_000_000_000 {
+		return errors.New("cost_price must be between 0 and 1,000,000,000")
+	}
 	if len(input.Images) > maxProductImages {
 		return fmt.Errorf("at most %d images", maxProductImages)
 	}
@@ -392,6 +401,11 @@ func (h *ProductHandler) UpdateProduct(c *fiber.Ctx) error {
 	if update.WeightGram != nil && (*update.WeightGram < 1 || *update.WeightGram > 100_000) {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
 			"error": "weight must be between 1 and 100,000 grams",
+		})
+	}
+	if update.CostPrice != nil && (*update.CostPrice < 0 || *update.CostPrice > 1_000_000_000) {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"error": "cost_price must be between 0 and 1,000,000,000",
 		})
 	}
 

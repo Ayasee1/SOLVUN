@@ -26,7 +26,7 @@ func NewPostgresProductRepository(pool *pgxpool.Pool) *PostgresProductRepository
 	return &PostgresProductRepository{pool: pool}
 }
 
-const productColumns = `id, name, description, images, price, stock, is_available, weight_gram, updated_at`
+const productColumns = `id, name, description, images, price, stock, is_available, weight_gram, cost_price, updated_at`
 
 func (r *PostgresProductRepository) GetAll() ([]model.Product, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), queryTimeout)
@@ -74,10 +74,10 @@ func (r *PostgresProductRepository) Create(input model.ProductInput) (*model.Pro
 	}
 
 	return scanProduct(r.pool.QueryRow(ctx, `
-		INSERT INTO products (name, description, images, price, stock, is_available, weight_gram)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)
+		INSERT INTO products (name, description, images, price, stock, is_available, weight_gram, cost_price)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 		RETURNING `+productColumns,
-		input.Name, input.Description, images, input.Price, input.Stock, available, input.WeightGram))
+		input.Name, input.Description, images, input.Price, input.Stock, available, input.WeightGram, input.CostPrice))
 }
 
 func (r *PostgresProductRepository) Delete(id int) (model.Product, error) {
@@ -171,10 +171,11 @@ func (r *PostgresProductRepository) UpdateProduct(id int, update model.ProductUp
 			stock = COALESCE($6, stock),
 			is_available = COALESCE($7, CASE WHEN $6 IS NOT NULL THEN $6 > 0 ELSE is_available END),
 			weight_gram = COALESCE($8, weight_gram),
+			cost_price = COALESCE($9, cost_price),
 			updated_at = now()
 		WHERE id = $1
 		RETURNING `+productColumns,
-		id, update.Name, update.Description, images, update.Price, update.Stock, update.IsAvailable, update.WeightGram))
+		id, update.Name, update.Description, images, update.Price, update.Stock, update.IsAvailable, update.WeightGram, update.CostPrice))
 }
 
 // scanProduct works for both pgx.Row and pgx.Rows.
@@ -185,7 +186,7 @@ func scanProduct(row pgx.Row) (*model.Product, error) {
 	)
 
 	if err := row.Scan(&product.ID, &product.Name, &product.Description, &images,
-		&product.Price, &product.Stock, &product.IsAvailable, &product.WeightGram, &product.UpdatedAt); err != nil {
+		&product.Price, &product.Stock, &product.IsAvailable, &product.WeightGram, &product.CostPrice, &product.UpdatedAt); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, ErrProductNotFound
 		}
