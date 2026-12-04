@@ -238,6 +238,7 @@ function Checkout() {
       destination_postal_code: zip,
       destination_lat: pin?.lat ?? 0,
       destination_lon: pin?.lon ?? 0,
+      session_id: analyticsSessionID(),
       items: items.map((item) => ({ product_id: item.product_id, qty: item.qty })),
     })
       .then((res) => {

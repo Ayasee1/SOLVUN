@@ -1,8 +1,10 @@
 package handler
 
 import (
+	"encoding/json"
 	"errors"
 	"log"
+	"math"
 	"regexp"
 	"strconv"
 	"strings"
@@ -134,6 +136,9 @@ func (h *ExperimentHandler) Create(c *fiber.Ctx) error {
 		if variant.Weight <= 0 {
 			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "variant weights must be positive"})
 		}
+		if err := validateVariantParams(variant.Params); err != nil {
+			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+		}
 		totalWeight += variant.Weight
 	}
 	if totalWeight != 100 {
@@ -152,6 +157,41 @@ func (h *ExperimentHandler) Create(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to create experiment"})
 	}
 	return c.Status(fiber.StatusCreated).JSON(created)
+}
+
+// validateVariantParams keeps variant config small and flat so it cannot be
+// used to store arbitrary blobs. Numbers may be fractional in JSON but the
+// shipping policy only reads integer-like values.
+func validateVariantParams(params map[string]any) error {
+	if len(params) > 10 {
+		return errors.New("variant params support at most 10 keys")
+	}
+	for key, value := range params {
+		if len(key) > 40 {
+			return errors.New("variant param keys must be at most 40 characters")
+		}
+		switch typed := value.(type) {
+		case string:
+			if len(typed) > 200 {
+				return errors.New("variant param strings must be at most 200 characters")
+			}
+		case bool:
+		case float64:
+			if math.IsNaN(typed) || math.IsInf(typed, 0) {
+				return errors.New("variant param numbers must be finite")
+			}
+		default:
+			return errors.New("variant params must be strings, numbers, or booleans")
+		}
+	}
+	raw, err := json.Marshal(params)
+	if err != nil {
+		return errors.New("variant params are not valid JSON")
+	}
+	if len(raw) > 1024 {
+		return errors.New("variant params must be at most 1 KB")
+	}
+	return nil
 }
 
 func (h *ExperimentHandler) UpdateStatus(c *fiber.Ctx) error {

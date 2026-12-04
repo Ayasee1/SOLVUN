@@ -29,6 +29,7 @@ func TestPostgresAnalyticsSummary(t *testing.T) {
 			ID: 1, NameItem: "A", Price: 1000, Qty: 2, TotalPrice: 2000, CostPrice: 500,
 		}},
 		Shipment: &model.ShipmentInfo{ProviderID: "provider-1", ProviderFee: 4000, FeeDifference: -6000},
+		Refund:   &model.RefundInfo{Key: "refund-1", Amount: 2000, RefundedAt: time.Now()},
 	}
 	if err := orders.Save(order); err != nil {
 		t.Fatal(err)
@@ -62,10 +63,14 @@ func TestPostgresAnalyticsSummary(t *testing.T) {
 	if summary.ProviderFee != 4000 || summary.FeeDifference != -6000 || summary.Subsidy != 5000 {
 		t.Errorf("shipping metrics = %+v", summary)
 	}
-	if summary.CM != 7000 {
-		t.Errorf("CM = %d, want 7000", summary.CM)
+	if summary.Refunds != 2000 {
+		t.Errorf("refunds = %d, want 2000", summary.Refunds)
 	}
-	if summary.AOV != 12000 || summary.CMperOrder != 7000 {
+	// 12000 revenue - 1000 COGS - 4000 provider fee - 2000 refund
+	if summary.CM != 5000 {
+		t.Errorf("CM = %d, want 5000", summary.CM)
+	}
+	if summary.AOV != 12000 || summary.CMperOrder != 5000 {
 		t.Errorf("AOV/CM per order = %d/%d", summary.AOV, summary.CMperOrder)
 	}
 }

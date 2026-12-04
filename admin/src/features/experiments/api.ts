@@ -3,6 +3,7 @@ import { api } from '@/lib/api'
 export type ExperimentVariant = {
   key: string
   weight: number
+  params?: Record<string, unknown>
 }
 
 export type Experiment = {
@@ -20,9 +21,13 @@ export type VariantReport = {
   exposed: number
   orders: number
   paid: number
+  expired: number
   revenue: number
   cogs: number
   subsidy: number
+  refunded: number
+  refund_amount: number
+  shipment_failed: number
   cm: number
   aov: number
   cm_per_visitor: number

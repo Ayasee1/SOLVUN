@@ -153,11 +153,13 @@ func main() {
 	orderHandler.SetPaymentServerKey(cfg.MidtransServerKey)
 	orderHandler.SetShippingWebhookToken(cfg.BiteshipWebhookToken)
 	orderHandler.SetShippingPolicy(shippingPolicyRepo)
+	orderHandler.SetExperimentRepository(experimentRepo)
 	if cfg.ShippingProvider == "biteship" && cfg.BiteshipWebhookToken == "" {
 		log.Println("warning: BITESHIP_WEBHOOK_TOKEN is empty; the shipping webhook accepts any caller")
 	}
 	shippingHandler := handler.NewShippingHandler(shippingProvider, productRepo)
 	shippingHandler.SetPolicyRepository(shippingPolicyRepo)
+	shippingHandler.SetExperimentRepository(experimentRepo)
 
 	turnstileEnabled := false
 	if cfg.TurnstileSecret != "" {

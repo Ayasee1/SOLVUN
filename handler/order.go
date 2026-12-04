@@ -89,6 +89,8 @@ type OrderHandler struct {
 	shippingWebhookToken string
 	// shippingPolicy supplies the optional free-shipping rule.
 	shippingPolicy repository.ShippingSettingsRepository
+	// experiments supplies the optional per-session policy variant.
+	experiments repository.ExperimentRepository
 	// shipmentLocks serialize shipment creation per order. The settlement path,
 	// the admin button, and the background retrier all go through createShipment;
 	// calling the provider twice would create two shipments. Sharded so the map
@@ -131,6 +133,12 @@ func (h *OrderHandler) SetPaymentServerKey(key string) {
 // SetShippingPolicy enables the store's free-shipping rule at order creation.
 func (h *OrderHandler) SetShippingPolicy(policy repository.ShippingSettingsRepository) {
 	h.shippingPolicy = policy
+}
+
+// SetExperimentRepository keeps the charged shipping price consistent with the
+// variant the customer saw at checkout.
+func (h *OrderHandler) SetExperimentRepository(experiments repository.ExperimentRepository) {
+	h.experiments = experiments
 }
 
 // SetShippingWebhookToken requires the given token on the shipping webhook, via
@@ -305,7 +313,7 @@ func (h *OrderHandler) CreateOrder(c *fiber.Ctx) error {
 	// the courier is the customer's choice, but the cost always comes from the
 	// provider (re-fetched here), so a tampered price is impossible.
 	if req.Courier != "" {
-		rate, err := h.resolveShipping(order.Address, weight, subtotal, shipmentItems, req.Courier, req.CourierService)
+		rate, err := h.resolveShipping(order.Address, weight, subtotal, shipmentItems, req.Courier, req.CourierService, order.AnalyticsSessionID)
 		if err != nil {
 			if errors.Is(err, errShippingUnavailable) {
 				return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
@@ -436,7 +444,7 @@ func (h *OrderHandler) enforceUnpaidOrderLimits(email, ip string) error {
 
 // resolveShipping asks the provider for options and returns the one the
 // customer picked, or errShippingUnavailable when it is not offered.
-func (h *OrderHandler) resolveShipping(address model.Address, weight, subtotal int, items []shipping.ShipmentItem, courier, service string) (shipping.Rate, error) {
+func (h *OrderHandler) resolveShipping(address model.Address, weight, subtotal int, items []shipping.ShipmentItem, courier, service, sessionID string) (shipping.Rate, error) {
 	rates, err := h.shipping.Rates(shipping.RateRequest{
 		DestinationPostalCode: address.ZipCode,
 		DestinationLat:        address.Latitude,
@@ -452,6 +460,7 @@ func (h *OrderHandler) resolveShipping(address model.Address, weight, subtotal i
 	if h.shippingPolicy != nil {
 		policy, _ = h.shippingPolicy.Get()
 	}
+	policy, _ = applyShippingExperiment(h.experiments, sessionID, policy)
 	rates = shipping.ApplyPolicy(rates, policy, subtotal, weight, address.ZipCode)
 
 	for _, rate := range rates {

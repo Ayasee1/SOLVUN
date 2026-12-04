@@ -25,7 +25,7 @@ type Funnel struct {
 }
 
 // AnalyticsSummary is the admin Insights payload. CM is calculated before
-// payment-gateway fees, which are not stored yet.
+// payment-gateway fees, which are not stored yet, but after refunds.
 type AnalyticsSummary struct {
 	Days          int    `json:"days"`
 	Funnel        Funnel `json:"funnel"`
@@ -36,6 +36,7 @@ type AnalyticsSummary struct {
 	ProviderFee   int    `json:"provider_fee"`
 	FeeDifference int    `json:"fee_difference"`
 	Subsidy       int    `json:"subsidy"`
+	Refunds       int    `json:"refunds"`
 	GrossMargin   int    `json:"gross_margin"`
 	CM            int    `json:"cm"`
 	AOV           int    `json:"aov"`

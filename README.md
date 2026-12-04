@@ -408,8 +408,8 @@ The dashboard's **Insights** page shows the last 30 days:
 
 - unique sessions at product view, add to cart, and checkout start;
 - order and paid counts from the database;
-- revenue, AOV, COGS, contribution margin, shipping paid, subsidy, provider
-  fee, and provider-fee difference.
+- revenue, AOV, COGS, contribution margin, shipping paid, subsidy, refunds,
+  provider fee, and provider-fee difference.
 
 Browser events are pseudonymous (`session_id` from `sessionStorage`), batched
 through `POST /events`, and deduplicated by `idempotency_key`. Names, emails,
@@ -429,16 +429,37 @@ The dashboard's **Experiments** page creates server-side A/B/n tests:
   used;
 - the report shows per-variant exposed sessions, orders, paid orders, AOV, CM,
   and **CM per visitor**;
+- guardrails sit next to the primary metric: expired unpaid orders, refunds and
+  refund amount, failed shipments, and shipping subsidy;
 - a chi-square SRM check flags an exposure split that does not match the
   configured weights.
 
 The storefront calls `POST /experiments/assign` with its session id and the
 experiment keys, then `POST /experiments/exposure` once the variant is applied.
-The experiment infrastructure is ready; wiring a specific shipping-policy
-variant is the next Phase 2 step. The design follows Kohavi, Tang & Xu (2020)
-on exposure logging, guardrails and SRM, and Athey & Imbens (2017) on causal
-policy evaluation; uplift models (Künzel et al., 2019) come after there is
-enough treatment/control data.
+The cart and the checkout quote also call it through `session_id`.
+
+### Shipping threshold experiment
+
+Create an experiment with key `shipping-threshold` and put the override in the
+variant params:
+
+```json
+{
+  "variants": [
+    { "key": "control", "weight": 50, "params": {} },
+    { "key": "treatment", "weight": 50, "params": { "threshold": 75000 } }
+  ]
+}
+```
+
+`threshold`, `max_subsidy`, and `enabled` are read by the server for the rates
+quote, the cart progress bar, and order creation, so the customer is charged the
+same price they saw. The report joins orders to the pseudonymous session and
+counts one exposure per session, not one per page view.
+
+The design follows Kohavi, Tang & Xu (2020) on exposure logging, guardrails and
+SRM, and Athey & Imbens (2017) on causal policy evaluation; uplift models
+(Künzel et al., 2019) come after there is enough treatment/control data.
 
 ## Admin sign-in
 

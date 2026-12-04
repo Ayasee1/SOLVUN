@@ -84,14 +84,16 @@ export function fetchProduct(id: number) {
   return api.get<Product>(`/products/${id}`)
 }
 
-export function fetchShippingPolicy() {
-  return api.get<ShippingPolicy>('/shipping/policy')
+export function fetchShippingPolicy(sessionID?: string) {
+  const query = sessionID ? `?session_id=${encodeURIComponent(sessionID)}` : ''
+  return api.get<ShippingPolicy>(`/shipping/policy${query}`)
 }
 
 export function fetchShippingRates(payload: {
   destination_postal_code: string
   destination_lat?: number
   destination_lon?: number
+  session_id?: string
   items: { product_id: number; qty: number }[]
 }) {
   return api.post<{ weight_gram: number; rates: ShippingRate[] }>(
