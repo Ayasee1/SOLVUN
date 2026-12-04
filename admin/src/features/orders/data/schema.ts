@@ -58,6 +58,9 @@ export type ShipmentInfo = {
   tracking_id?: string
   status?: string
   history?: ShipmentEvent[]
+  provider_fee?: number
+  fee_difference?: number
+  fee_updated_at?: string
 }
 
 export type Order = {

@@ -157,6 +157,11 @@ type ShipmentInfo struct {
 	TrackingID string          `json:"tracking_id,omitempty"`
 	Status     string          `json:"status,omitempty"`
 	History    []ShipmentEvent `json:"history,omitempty"`
+	// ProviderFee is the shipment fee reported by Biteship's order.price
+	// webhook. FeeDifference is that fee minus what the customer paid.
+	ProviderFee   int        `json:"provider_fee,omitempty"`
+	FeeDifference int        `json:"fee_difference,omitempty"`
+	FeeUpdatedAt  *time.Time `json:"fee_updated_at,omitempty"`
 }
 
 // RefundInfo records a refund issued through the payment gateway.
