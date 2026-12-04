@@ -72,6 +72,7 @@ func main() {
 	var productRepo repository.ProductRepository
 	var orderRepo repository.OrderRepository
 	var shippingPolicyRepo repository.ShippingSettingsRepository
+	var analyticsRepo repository.AnalyticsRepository
 
 	if cfg.DatabaseURL == "" {
 		// no database configured -> in-memory (dev/tests)
@@ -82,6 +83,7 @@ func main() {
 		productRepo = memoryProducts
 		orderRepo = memoryOrders
 		shippingPolicyRepo = repository.NewMemoryShippingSettingsRepository()
+		analyticsRepo = repository.NewMemoryAnalyticsRepository()
 	} else {
 		pool, err := db.NewPool(ctx, cfg.DatabaseURL)
 		if err != nil {
@@ -111,6 +113,7 @@ func main() {
 		productRepo = repository.NewPostgresProductRepository(pool)
 		orderRepo = repository.NewPostgresOrderRepository(pool)
 		shippingPolicyRepo = repository.NewPostgresShippingSettingsRepository(pool)
+		analyticsRepo = repository.NewPostgresAnalyticsRepository(pool)
 	}
 
 	paymentGateway := payment.NewMidtransGateway(cfg.MidtransServerKey, cfg.MidtransEnv, cfg.MidtransExpiryMinutes, cfg.StoreBaseURL)
@@ -167,6 +170,7 @@ func main() {
 		log.Println("warning: TURNSTILE_SITE_KEY is set but TURNSTILE_SECRET is empty; checkout verification is disabled")
 	}
 
+	analyticsHandler := handler.NewAnalyticsHandler(analyticsRepo)
 	storeConfigHandler := handler.NewStoreConfigHandler(
 		cfg.MidtransClientKey,
 		cfg.MidtransEnv,
@@ -252,7 +256,7 @@ func main() {
 	}
 
 	// Setup routes
-	routes.SetupRoutes(app, productHandler, orderHandler, shippingHandler, storeConfigHandler, adminAuthHandler, adminSessions, cfg.RateLimitEnabled)
+	routes.SetupRoutes(app, productHandler, orderHandler, shippingHandler, storeConfigHandler, analyticsHandler, adminAuthHandler, adminSessions, cfg.RateLimitEnabled)
 
 	// Start the server, then wait for a shutdown signal.
 	go func() {

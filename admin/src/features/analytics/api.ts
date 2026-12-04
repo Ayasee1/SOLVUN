@@ -1,0 +1,27 @@
+import { api } from '@/lib/api'
+
+export type AnalyticsSummary = {
+  days: number
+  funnel: {
+    views: number
+    add_to_cart: number
+    checkout_started: number
+    orders: number
+    paid: number
+  }
+  paid_orders: number
+  revenue: number
+  cogs: number
+  shipping_cost: number
+  provider_fee: number
+  fee_difference: number
+  subsidy: number
+  gross_margin: number
+  cm: number
+  aov: number
+  cm_per_order: number
+}
+
+export function fetchAnalytics(days = 30) {
+  return api.get<AnalyticsSummary>(`/admin/analytics?days=${days}`)
+}

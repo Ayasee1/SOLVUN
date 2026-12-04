@@ -283,6 +283,7 @@ Public, consumed by the storefront:
 | `GET` | `/health` | liveness/readiness probe |
 | `GET` | `/store/config` | Midtrans client key/environment and Turnstile site key |
 | `GET` | `/shipping/policy` | active free-shipping rule for the cart progress bar |
+| `POST` | `/events` | pseudonymous behaviour events for the admin funnel |
 | `GET` | `/products`, `/products/:id` | catalog |
 | `POST` | `/cart` | price and availability check |
 | `POST` | `/shipping/rates` | courier quotes |
@@ -307,6 +308,7 @@ Admin, all requiring a session:
 | `POST` | `/admin/orders/:id/shipment` | create the shipment for a paid order whose provider call failed |
 | `POST` | `/admin/orders/:id/refund` | full refund of a `needs_refund` order through Midtrans |
 | `GET`/`PUT` | `/admin/shipping` | read/update the free-shipping rule |
+| `GET` | `/admin/analytics` | funnel, revenue, AOV, CM, and shipping subsidy |
 | `GET` | `/admin/products` | product list, including hidden ones |
 | `PATCH` | `/admin/products/:id` | price, stock, visibility |
 | `DELETE` | `/admin/products/:id` | remove a product |
@@ -394,6 +396,24 @@ on the order for reporting.
 
 Biteship's later `order.price` webhook is still recorded separately as the
 provider fee and its difference from what the customer paid.
+
+## Insights
+
+The dashboard's **Insights** page shows the last 30 days:
+
+- unique sessions at product view, add to cart, and checkout start;
+- order and paid counts from the database;
+- revenue, AOV, COGS, contribution margin, shipping paid, subsidy, provider
+  fee, and provider-fee difference.
+
+Browser events are pseudonymous (`session_id` from `sessionStorage`), batched
+through `POST /events`, and deduplicated by `idempotency_key`. Names, emails,
+phones, and IP addresses are not sent to the analytics table. Money always comes
+from the orders table; event properties are never trusted for totals.
+
+CM is before payment-gateway fees (not stored yet). If a provider fee is
+missing, CM uses the shipping the customer paid as that order's cost basis, so
+the number is conservative.
 
 ## Admin sign-in
 

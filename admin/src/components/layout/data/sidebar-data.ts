@@ -1,4 +1,5 @@
 import {
+  BarChart3,
   Bell,
   Command,
   LayoutDashboard,
@@ -39,6 +40,11 @@ export const sidebarData: SidebarData = {
           title: 'Orders',
           url: '/orders',
           icon: ShoppingCart,
+        },
+        {
+          title: 'Insights',
+          url: '/analytics',
+          icon: BarChart3,
         },
         {
           title: 'Products',

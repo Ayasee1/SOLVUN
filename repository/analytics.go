@@ -1,0 +1,153 @@
+package repository
+
+import (
+	"context"
+	"encoding/json"
+	"sync"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"golearn/model"
+)
+
+// AnalyticsRepository stores browser events and computes the admin Insights
+// summary. Order revenue/CM always comes from the orders table, never from
+// browser-supplied properties.
+type AnalyticsRepository interface {
+	Record(event model.AnalyticsEvent) error
+	Summary(since time.Time) (model.AnalyticsSummary, error)
+}
+
+type MemoryAnalyticsRepository struct {
+	mu     sync.RWMutex
+	events []model.AnalyticsEvent
+	seen   map[string]struct{}
+}
+
+func NewMemoryAnalyticsRepository() *MemoryAnalyticsRepository {
+	return &MemoryAnalyticsRepository{seen: make(map[string]struct{})}
+}
+
+func (r *MemoryAnalyticsRepository) Record(event model.AnalyticsEvent) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if event.IdempotencyKey != "" {
+		if _, ok := r.seen[event.IdempotencyKey]; ok {
+			return nil
+		}
+		r.seen[event.IdempotencyKey] = struct{}{}
+	}
+	r.events = append(r.events, event)
+	return nil
+}
+
+func (r *MemoryAnalyticsRepository) Summary(since time.Time) (model.AnalyticsSummary, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	sessions := map[string]map[string]struct{}{
+		"product_view":     {},
+		"add_to_cart":      {},
+		"checkout_started": {},
+	}
+	for _, event := range r.events {
+		if event.OccurredAt.Before(since) {
+			continue
+		}
+		if set, ok := sessions[event.Event]; ok {
+			set[event.SessionID] = struct{}{}
+		}
+	}
+	return model.AnalyticsSummary{
+		Funnel: model.Funnel{
+			Views:           len(sessions["product_view"]),
+			AddToCart:       len(sessions["add_to_cart"]),
+			CheckoutStarted: len(sessions["checkout_started"]),
+		},
+	}, nil
+}
+
+type PostgresAnalyticsRepository struct {
+	pool *pgxpool.Pool
+}
+
+func NewPostgresAnalyticsRepository(pool *pgxpool.Pool) *PostgresAnalyticsRepository {
+	return &PostgresAnalyticsRepository{pool: pool}
+}
+
+func (r *PostgresAnalyticsRepository) Record(event model.AnalyticsEvent) error {
+	ctx, cancel := context.WithTimeout(context.Background(), queryTimeout)
+	defer cancel()
+
+	properties, err := json.Marshal(event.Properties)
+	if err != nil {
+		return err
+	}
+	if len(properties) == 0 {
+		properties = []byte(`{}`)
+	}
+
+	_, err = r.pool.Exec(ctx, `
+		INSERT INTO analytics_events
+			(occurred_at, event, session_id, path, properties, idempotency_key)
+		VALUES ($1, $2, $3, $4, $5, NULLIF($6, ''))
+		ON CONFLICT (idempotency_key) DO NOTHING`,
+		event.OccurredAt, event.Event, event.SessionID, event.Path, properties, event.IdempotencyKey)
+	return err
+}
+
+func (r *PostgresAnalyticsRepository) Summary(since time.Time) (model.AnalyticsSummary, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), queryTimeout)
+	defer cancel()
+
+	var summary model.AnalyticsSummary
+	if err := r.pool.QueryRow(ctx, `
+		SELECT
+			count(DISTINCT session_id) FILTER (WHERE event = 'product_view'),
+			count(DISTINCT session_id) FILTER (WHERE event = 'add_to_cart'),
+			count(DISTINCT session_id) FILTER (WHERE event = 'checkout_started')
+		FROM analytics_events
+		WHERE occurred_at >= $1`, since).
+		Scan(&summary.Funnel.Views, &summary.Funnel.AddToCart, &summary.Funnel.CheckoutStarted); err != nil {
+		return model.AnalyticsSummary{}, err
+	}
+
+	var providerCost int
+	if err := r.pool.QueryRow(ctx, `
+		SELECT
+			count(*),
+			count(*) FILTER (WHERE status = 'paid'),
+			COALESCE(sum(total) FILTER (WHERE status = 'paid'), 0)::bigint,
+			COALESCE(sum(shipping_cost) FILTER (WHERE status = 'paid'), 0)::bigint,
+			COALESCE(sum(shipping_subsidy) FILTER (WHERE status = 'paid'), 0)::bigint,
+			COALESCE(sum(COALESCE((shipment->>'provider_fee')::bigint, 0)) FILTER (WHERE status = 'paid'), 0)::bigint,
+			COALESCE(sum(COALESCE((shipment->>'fee_difference')::bigint, 0)) FILTER (WHERE status = 'paid'), 0)::bigint,
+			COALESCE(sum(COALESCE((shipment->>'provider_fee')::bigint, shipping_cost)) FILTER (WHERE status = 'paid'), 0)::bigint
+		FROM orders
+		WHERE created_at >= $1`, since).
+		Scan(&summary.Funnel.Orders, &summary.PaidOrders, &summary.Revenue,
+			&summary.ShippingCost, &summary.Subsidy, &summary.ProviderFee,
+			&summary.FeeDifference, &providerCost); err != nil {
+		return model.AnalyticsSummary{}, err
+	}
+	summary.Funnel.Paid = summary.PaidOrders
+
+	if err := r.pool.QueryRow(ctx, `
+		SELECT COALESCE(sum(COALESCE((item->>'cost_price')::bigint, 0) * (item->>'qty')::int), 0)::bigint
+		FROM orders o
+		CROSS JOIN LATERAL jsonb_array_elements(o.items) item
+		WHERE o.status = 'paid' AND o.created_at >= $1`, since).
+		Scan(&summary.COGS); err != nil {
+		return model.AnalyticsSummary{}, err
+	}
+
+	summary.GrossMargin = summary.Revenue - summary.COGS
+	summary.CM = summary.GrossMargin - providerCost
+	if summary.PaidOrders > 0 {
+		summary.AOV = summary.Revenue / summary.PaidOrders
+		summary.CMperOrder = summary.CM / summary.PaidOrders
+	}
+	return summary, nil
+}
