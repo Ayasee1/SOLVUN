@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha512"
 	"crypto/subtle"
@@ -34,7 +35,16 @@ import (
 const (
 	maxOrderLines = 50
 	maxItemQty    = 100
+
+	// turnstileCheckoutAction is the widget action sent by the storefront.
+	turnstileCheckoutAction = "checkout"
 )
+
+// TurnstileVerifier validates the token submitted with checkout. The
+// production implementation calls Cloudflare siteverify; tests use a fake.
+type TurnstileVerifier interface {
+	Verify(ctx context.Context, token, remoteIP, action string) error
+}
 
 // Unpaid-order limits. Stock is reserved as soon as checkout succeeds, so an
 // abandoned order parks inventory until the sweeper expires it. Without a cap,
@@ -81,6 +91,8 @@ type OrderHandler struct {
 	// calling the provider twice would create two shipments. Sharded so the map
 	// cannot grow with the order history.
 	shipmentLocks [64]sync.Mutex
+	// turnstile is nil when checkout verification is disabled.
+	turnstile TurnstileVerifier
 }
 
 func NewOrderHandler(productRepo repository.ProductRepository, orderRepo repository.OrderRepository, gateway payment.Gateway, mailer notification.Sender, shippingProvider shipping.Provider, storeBaseURL string) *OrderHandler {
@@ -92,6 +104,12 @@ func NewOrderHandler(productRepo repository.ProductRepository, orderRepo reposit
 		shipping:     shippingProvider,
 		storeBaseURL: storeBaseURL,
 	}
+}
+
+// SetTurnstileVerifier gates checkout on a Turnstile token. Passing nil keeps
+// the previous behaviour (useful for local development and existing tests).
+func (h *OrderHandler) SetTurnstileVerifier(verifier TurnstileVerifier) {
+	h.turnstile = verifier
 }
 
 // SetStoreOrigin lets the public order page draw the store-to-customer route.
@@ -153,6 +171,8 @@ type createOrderRequest struct {
 	OrderItem      []model.Item  `json:"order_item"`
 	Courier        string        `json:"courier"`
 	CourierService string        `json:"courier_service"`
+	// TurnstileToken is the cf-turnstile-response value from the widget.
+	TurnstileToken string `json:"cf-turnstile-response"`
 }
 
 // create order handler
@@ -162,6 +182,16 @@ func (h *OrderHandler) CreateOrder(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
 			"error": "Invalid request body",
 		})
+	}
+
+	// Check the bot token before touching the catalog or reserving stock.
+	if h.turnstile != nil {
+		if err := h.turnstile.Verify(c.UserContext(), req.TurnstileToken, c.IP(), turnstileCheckoutAction); err != nil {
+			log.Printf("turnstile rejected checkout from %s: %v", c.IP(), err)
+			return c.Status(fiber.StatusForbidden).JSON(fiber.Map{
+				"error": "Verification failed. Please complete the challenge and try again.",
+			})
+		}
 	}
 
 	order := model.UserOrder{

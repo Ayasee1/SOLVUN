@@ -13,6 +13,12 @@ type Config struct {
 	MidtransServerKey string
 	MidtransClientKey string
 	MidtransEnv       string
+	// Turnstile gates checkout. Secret is server-only; SiteKey is public and
+	// returned by /store/config. Hostnames are the exact frontend hostnames
+	// siteverify must report (no localhost in production).
+	TurnstileSecret    string
+	TurnstileSiteKey   string
+	TurnstileHostnames []string
 	// email. Resend wins when set, then SMTP, otherwise emails are only logged.
 	ResendAPIKey string
 	SMTPHost     string
@@ -94,6 +100,9 @@ func Load() Config {
 		MidtransClientKey:     os.Getenv("MIDTRANS_CLIENT_KEY"),
 		MidtransEnv:           getEnv("MIDTRANS_ENV", "sandbox"),
 		MidtransExpiryMinutes: getEnvInt("MIDTRANS_EXPIRY_MINUTES", 0),
+		TurnstileSecret:       strings.TrimSpace(os.Getenv("TURNSTILE_SECRET")),
+		TurnstileSiteKey:      strings.TrimSpace(os.Getenv("TURNSTILE_SITE_KEY")),
+		TurnstileHostnames:    splitCSV(os.Getenv("TURNSTILE_HOSTNAMES")),
 
 		OrderPendingTTLMinutes:    getEnvInt("ORDER_PENDING_TTL_MINUTES", 20),
 		OrderSweepIntervalSeconds: getEnvInt("ORDER_SWEEP_INTERVAL_SECONDS", 60),
@@ -192,17 +201,22 @@ func (c Config) PaymentWindowExceedsOrderTTL() bool {
 	return expiry > c.OrderPendingTTLMinutes
 }
 
+// splitCSV trims and drops empty values from a comma-separated setting.
+func splitCSV(value string) []string {
+	parts := strings.Split(value, ",")
+	out := make([]string, 0, len(parts))
+	for _, part := range parts {
+		if item := strings.TrimSpace(part); item != "" {
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
 // AllowedOrigins returns the configured CORS origins, or ["*"] when unset.
 func (c Config) AllowedOrigins() []string {
 	if strings.TrimSpace(c.CORSOrigins) == "" {
 		return []string{"*"}
 	}
-	parts := strings.Split(c.CORSOrigins, ",")
-	out := make([]string, 0, len(parts))
-	for _, part := range parts {
-		if origin := strings.TrimSpace(part); origin != "" {
-			out = append(out, origin)
-		}
-	}
-	return out
+	return splitCSV(c.CORSOrigins)
 }

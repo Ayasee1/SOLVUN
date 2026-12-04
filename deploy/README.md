@@ -178,6 +178,12 @@ ADMIN_EMAIL=owner@example.com
 ADMIN_PASSWORD_HASH=<run: go run ./cmd/hashpw on your workstation>
 ADMIN_COOKIE_SECURE=true
 
+# Checkout bot protection (optional). The hostname must be the real storefront,
+# never localhost; add the same host to the widget's domain list in Cloudflare.
+TURNSTILE_SITE_KEY=<site key>
+TURNSTILE_SECRET=<secret>
+TURNSTILE_HOSTNAMES=shop.solvun.asia
+
 # Uploaded product images: served at /media by nginx, outside the web build.
 MEDIA_DIR=/var/www/solvun/media
 
