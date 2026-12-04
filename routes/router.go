@@ -39,7 +39,7 @@ const (
 var BuildVersion = "dev"
 
 // SetupRoutes sets up the routes for the Fiber application
-func SetupRoutes(app *fiber.App, ph *handler.ProductHandler, oh *handler.OrderHandler, sh *handler.ShippingHandler, sc *handler.StoreConfigHandler, ah *handler.AnalyticsHandler, adminAuth *handler.AdminAuthHandler, adminSessions *session.Store, rateLimitEnabled bool) {
+func SetupRoutes(app *fiber.App, ph *handler.ProductHandler, oh *handler.OrderHandler, sh *handler.ShippingHandler, sc *handler.StoreConfigHandler, ah *handler.AnalyticsHandler, eh *handler.ExperimentHandler, adminAuth *handler.AdminAuthHandler, adminSessions *session.Store, rateLimitEnabled bool) {
 	limits := middleware.RateLimits{Enabled: rateLimitEnabled}
 
 	// health check for deploys and uptime probes
@@ -55,6 +55,8 @@ func SetupRoutes(app *fiber.App, ph *handler.ProductHandler, oh *handler.OrderHa
 
 	app.Post("/shipping/rates", limits.Handler(shippingLimit, rateWindow), sh.Rates)
 	app.Post("/events", limits.Handler(analyticsLimit, rateWindow), ah.Record)
+	app.Post("/experiments/assign", limits.Handler(analyticsLimit, rateWindow), eh.Assign)
+	app.Post("/experiments/exposure", limits.Handler(analyticsLimit, rateWindow), eh.Expose)
 	app.Get("/shipping/policy", limits.Handler(pageLimit, rateWindow), sh.GetPolicy)
 
 	// Providers call these; both handlers verify the state with the provider
@@ -83,6 +85,10 @@ func SetupRoutes(app *fiber.App, ph *handler.ProductHandler, oh *handler.OrderHa
 	admin := app.Group("/admin", middleware.AdminAuth(adminSessions))
 	admin.Get("/stats", oh.GetStats)
 	admin.Get("/analytics", ah.Summary)
+	admin.Get("/experiments", eh.List)
+	admin.Post("/experiments", eh.Create)
+	admin.Patch("/experiments/:key", eh.UpdateStatus)
+	admin.Get("/experiments/:key/report", eh.Report)
 	admin.Get("/shipping", sh.GetSettings)
 	admin.Put("/shipping", sh.UpdateSettings)
 	admin.Get("/orders", oh.GetOrders)

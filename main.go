@@ -73,6 +73,7 @@ func main() {
 	var orderRepo repository.OrderRepository
 	var shippingPolicyRepo repository.ShippingSettingsRepository
 	var analyticsRepo repository.AnalyticsRepository
+	var experimentRepo repository.ExperimentRepository
 
 	if cfg.DatabaseURL == "" {
 		// no database configured -> in-memory (dev/tests)
@@ -84,6 +85,7 @@ func main() {
 		orderRepo = memoryOrders
 		shippingPolicyRepo = repository.NewMemoryShippingSettingsRepository()
 		analyticsRepo = repository.NewMemoryAnalyticsRepository()
+		experimentRepo = repository.NewMemoryExperimentRepository()
 	} else {
 		pool, err := db.NewPool(ctx, cfg.DatabaseURL)
 		if err != nil {
@@ -114,6 +116,7 @@ func main() {
 		orderRepo = repository.NewPostgresOrderRepository(pool)
 		shippingPolicyRepo = repository.NewPostgresShippingSettingsRepository(pool)
 		analyticsRepo = repository.NewPostgresAnalyticsRepository(pool)
+		experimentRepo = repository.NewPostgresExperimentRepository(pool)
 	}
 
 	paymentGateway := payment.NewMidtransGateway(cfg.MidtransServerKey, cfg.MidtransEnv, cfg.MidtransExpiryMinutes, cfg.StoreBaseURL)
@@ -171,6 +174,7 @@ func main() {
 	}
 
 	analyticsHandler := handler.NewAnalyticsHandler(analyticsRepo)
+	experimentHandler := handler.NewExperimentHandler(experimentRepo)
 	storeConfigHandler := handler.NewStoreConfigHandler(
 		cfg.MidtransClientKey,
 		cfg.MidtransEnv,
@@ -256,7 +260,7 @@ func main() {
 	}
 
 	// Setup routes
-	routes.SetupRoutes(app, productHandler, orderHandler, shippingHandler, storeConfigHandler, analyticsHandler, adminAuthHandler, adminSessions, cfg.RateLimitEnabled)
+	routes.SetupRoutes(app, productHandler, orderHandler, shippingHandler, storeConfigHandler, analyticsHandler, experimentHandler, adminAuthHandler, adminSessions, cfg.RateLimitEnabled)
 
 	// Start the server, then wait for a shutdown signal.
 	go func() {

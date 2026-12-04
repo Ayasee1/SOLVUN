@@ -1,0 +1,49 @@
+package model
+
+import "time"
+
+// ExperimentVariant is one arm of a controlled experiment. Weights are
+// percentages of traffic and must add up to 100.
+type ExperimentVariant struct {
+	Key    string `json:"key"`
+	Weight int    `json:"weight"`
+}
+
+// Experiment is a server-side A/B/n test. Assignment is deterministic by
+// session id; exposure is recorded only when the variant is actually shown or
+// used, following the standard online-experiment split.
+type Experiment struct {
+	Key           string              `json:"key"`
+	Name          string              `json:"name"`
+	Status        string              `json:"status"` // draft, running, stopped
+	PrimaryMetric string              `json:"primary_metric"`
+	Variants      []ExperimentVariant `json:"variants"`
+	CreatedAt     time.Time           `json:"created_at"`
+	UpdatedAt     time.Time           `json:"updated_at"`
+}
+
+// VariantReport contains per-arm outcomes. CM is before payment fees and uses
+// the recorded provider fee when present.
+type VariantReport struct {
+	Key          string `json:"key"`
+	Exposed      int    `json:"exposed"`
+	Orders       int    `json:"orders"`
+	Paid         int    `json:"paid"`
+	Revenue      int    `json:"revenue"`
+	COGS         int    `json:"cogs"`
+	Subsidy      int    `json:"subsidy"`
+	CM           int    `json:"cm"`
+	AOV          int    `json:"aov"`
+	CMperVisitor int    `json:"cm_per_visitor"`
+}
+
+// ExperimentReport is the admin read model. SRMSuspect is true when the
+// observed exposure split is unlikely under the configured weights (chi-square
+// p < 0.05), which usually means broken assignment or logging.
+type ExperimentReport struct {
+	Experiment Experiment      `json:"experiment"`
+	Days       int             `json:"days"`
+	Variants   []VariantReport `json:"variants"`
+	ChiSquare  float64         `json:"chi_square"`
+	SRMSuspect bool            `json:"srm_suspect"`
+}

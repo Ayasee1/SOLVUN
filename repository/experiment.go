@@ -1,0 +1,425 @@
+package repository
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"math"
+	"sync"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"golearn/model"
+)
+
+var (
+	ErrExperimentNotFound   = errors.New("experiment not found")
+	ErrExperimentNotRunning = errors.New("experiment is not running")
+)
+
+// ExperimentRepository stores experiments, assignments, exposures, and the
+// per-variant report. Assignment is deterministic; exposure is explicit.
+type ExperimentRepository interface {
+	List() ([]model.Experiment, error)
+	Get(key string) (*model.Experiment, error)
+	Create(experiment model.Experiment) (*model.Experiment, error)
+	UpdateStatus(key, status string) (*model.Experiment, error)
+	Assign(key, sessionID string) (string, error)
+	Expose(key, sessionID, idempotencyKey string) (string, error)
+	Report(key string, since time.Time) (*model.ExperimentReport, error)
+}
+
+// pickVariant hashes the experiment key and session id, then picks by weight.
+// The same session always gets the same arm even when the server restarts.
+func pickVariant(experimentKey, sessionID string, variants []model.ExperimentVariant) string {
+	total := 0
+	for _, variant := range variants {
+		if variant.Weight > 0 {
+			total += variant.Weight
+		}
+	}
+	if total <= 0 {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(experimentKey + ":" + sessionID))
+	var value uint64
+	for _, b := range sum[:8] {
+		value = value<<8 | uint64(b)
+	}
+	point := int(value % uint64(total))
+	for _, variant := range variants {
+		if variant.Weight <= 0 {
+			continue
+		}
+		if point < variant.Weight {
+			return variant.Key
+		}
+		point -= variant.Weight
+	}
+	return ""
+}
+
+type MemoryExperimentRepository struct {
+	mu          sync.Mutex
+	experiments map[string]model.Experiment
+	assignments map[string]map[string]string
+	exposures   map[string]map[string]map[string]time.Time
+	seen        map[string]struct{}
+}
+
+func NewMemoryExperimentRepository() *MemoryExperimentRepository {
+	return &MemoryExperimentRepository{
+		experiments: make(map[string]model.Experiment),
+		assignments: make(map[string]map[string]string),
+		exposures:   make(map[string]map[string]map[string]time.Time),
+		seen:        make(map[string]struct{}),
+	}
+}
+
+func (r *MemoryExperimentRepository) List() ([]model.Experiment, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := make([]model.Experiment, 0, len(r.experiments))
+	for _, experiment := range r.experiments {
+		out = append(out, experiment)
+	}
+	return out, nil
+}
+
+func (r *MemoryExperimentRepository) Get(key string) (*model.Experiment, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	experiment, ok := r.experiments[key]
+	if !ok {
+		return nil, ErrExperimentNotFound
+	}
+	return &experiment, nil
+}
+
+func (r *MemoryExperimentRepository) Create(experiment model.Experiment) (*model.Experiment, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	now := time.Now().UTC()
+	experiment.CreatedAt = now
+	experiment.UpdatedAt = now
+	r.experiments[experiment.Key] = experiment
+	return &experiment, nil
+}
+
+func (r *MemoryExperimentRepository) UpdateStatus(key, status string) (*model.Experiment, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	experiment, ok := r.experiments[key]
+	if !ok {
+		return nil, ErrExperimentNotFound
+	}
+	experiment.Status = status
+	experiment.UpdatedAt = time.Now().UTC()
+	r.experiments[key] = experiment
+	return &experiment, nil
+}
+
+func (r *MemoryExperimentRepository) Assign(key, sessionID string) (string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	experiment, ok := r.experiments[key]
+	if !ok {
+		return "", ErrExperimentNotFound
+	}
+	if experiment.Status != "running" {
+		return "", ErrExperimentNotRunning
+	}
+	if bySession, ok := r.assignments[key]; ok {
+		if variant, ok := bySession[sessionID]; ok {
+			return variant, nil
+		}
+	} else {
+		r.assignments[key] = make(map[string]string)
+	}
+	variant := pickVariant(key, sessionID, experiment.Variants)
+	if variant == "" {
+		return "", ErrExperimentNotRunning
+	}
+	r.assignments[key][sessionID] = variant
+	return variant, nil
+}
+
+func (r *MemoryExperimentRepository) Expose(key, sessionID, idempotencyKey string) (string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if idempotencyKey != "" {
+		if _, ok := r.seen[idempotencyKey]; ok {
+			return r.assignments[key][sessionID], nil
+		}
+		r.seen[idempotencyKey] = struct{}{}
+	}
+	experiment, ok := r.experiments[key]
+	if !ok {
+		return "", ErrExperimentNotFound
+	}
+	if experiment.Status != "running" {
+		return "", ErrExperimentNotRunning
+	}
+	variant := r.assignments[key][sessionID]
+	if variant == "" {
+		variant = pickVariant(key, sessionID, experiment.Variants)
+		if r.assignments[key] == nil {
+			r.assignments[key] = make(map[string]string)
+		}
+		r.assignments[key][sessionID] = variant
+	}
+	if r.exposures[key] == nil {
+		r.exposures[key] = make(map[string]map[string]time.Time)
+	}
+	if r.exposures[key][variant] == nil {
+		r.exposures[key][variant] = make(map[string]time.Time)
+	}
+	r.exposures[key][variant][sessionID] = time.Now().UTC()
+	return variant, nil
+}
+
+func (r *MemoryExperimentRepository) Report(key string, since time.Time) (*model.ExperimentReport, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	experiment, ok := r.experiments[key]
+	if !ok {
+		return nil, ErrExperimentNotFound
+	}
+	report := &model.ExperimentReport{Experiment: experiment}
+	for _, variant := range experiment.Variants {
+		exposed := 0
+		for _, at := range r.exposures[key][variant.Key] {
+			if !at.Before(since) {
+				exposed++
+			}
+		}
+		report.Variants = append(report.Variants, model.VariantReport{
+			Key:     variant.Key,
+			Exposed: exposed,
+		})
+	}
+	report.ChiSquare, report.SRMSuspect = srm(experiment.Variants, report.Variants)
+	return report, nil
+}
+
+func srm(variants []model.ExperimentVariant, observed []model.VariantReport) (float64, bool) {
+	total := 0
+	for _, row := range observed {
+		total += row.Exposed
+	}
+	if total == 0 {
+		return 0, false
+	}
+	chi := 0.0
+	for _, variant := range variants {
+		expected := float64(total) * float64(variant.Weight) / 100
+		if expected <= 0 {
+			continue
+		}
+		for _, row := range observed {
+			if row.Key == variant.Key {
+				diff := float64(row.Exposed) - expected
+				chi += diff * diff / expected
+			}
+		}
+	}
+	df := len(variants) - 1
+	return chi, chi > criticalChiSquare(df)
+}
+
+func criticalChiSquare(df int) float64 {
+	if df <= 0 {
+		return math.Inf(1)
+	}
+	table := []float64{0, 3.841, 5.991, 7.815, 9.488, 11.070}
+	if df < len(table) {
+		return table[df]
+	}
+	return float64(df) + 1.645*math.Sqrt(2*float64(df))
+}
+
+type PostgresExperimentRepository struct {
+	pool *pgxpool.Pool
+}
+
+func NewPostgresExperimentRepository(pool *pgxpool.Pool) *PostgresExperimentRepository {
+	return &PostgresExperimentRepository{pool: pool}
+}
+
+const experimentColumns = `key, name, status, primary_metric, variants, created_at, updated_at`
+
+func scanExperiment(row pgx.Row) (*model.Experiment, error) {
+	var experiment model.Experiment
+	var variants []byte
+	err := row.Scan(&experiment.Key, &experiment.Name, &experiment.Status,
+		&experiment.PrimaryMetric, &variants, &experiment.CreatedAt, &experiment.UpdatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrExperimentNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(variants, &experiment.Variants); err != nil {
+		return nil, err
+	}
+	return &experiment, nil
+}
+
+func (r *PostgresExperimentRepository) List() ([]model.Experiment, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), queryTimeout)
+	defer cancel()
+	rows, err := r.pool.Query(ctx, `SELECT `+experimentColumns+` FROM experiments ORDER BY created_at DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]model.Experiment, 0)
+	for rows.Next() {
+		experiment, err := scanExperiment(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *experiment)
+	}
+	return out, rows.Err()
+}
+
+func (r *PostgresExperimentRepository) Get(key string) (*model.Experiment, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), queryTimeout)
+	defer cancel()
+	return scanExperiment(r.pool.QueryRow(ctx, `SELECT `+experimentColumns+` FROM experiments WHERE key = $1`, key))
+}
+
+func (r *PostgresExperimentRepository) Create(experiment model.Experiment) (*model.Experiment, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), queryTimeout)
+	defer cancel()
+	variants, err := json.Marshal(experiment.Variants)
+	if err != nil {
+		return nil, err
+	}
+	return scanExperiment(r.pool.QueryRow(ctx, `
+		INSERT INTO experiments (key, name, status, primary_metric, variants)
+		VALUES ($1, $2, $3, $4, $5)
+		RETURNING `+experimentColumns,
+		experiment.Key, experiment.Name, experiment.Status, experiment.PrimaryMetric, variants))
+}
+
+func (r *PostgresExperimentRepository) UpdateStatus(key, status string) (*model.Experiment, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), queryTimeout)
+	defer cancel()
+	return scanExperiment(r.pool.QueryRow(ctx, `
+		UPDATE experiments SET status = $2, updated_at = now()
+		WHERE key = $1 RETURNING `+experimentColumns, key, status))
+}
+
+func (r *PostgresExperimentRepository) Assign(key, sessionID string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), queryTimeout)
+	defer cancel()
+	experiment, err := scanExperiment(r.pool.QueryRow(ctx, `SELECT `+experimentColumns+` FROM experiments WHERE key = $1`, key))
+	if err != nil {
+		return "", err
+	}
+	if experiment.Status != "running" {
+		return "", ErrExperimentNotRunning
+	}
+
+	var variant string
+	err = r.pool.QueryRow(ctx, `SELECT variant FROM experiment_assignments WHERE experiment_key = $1 AND session_id = $2`, key, sessionID).Scan(&variant)
+	if err == nil {
+		return variant, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return "", err
+	}
+
+	variant = pickVariant(key, sessionID, experiment.Variants)
+	if variant == "" {
+		return "", ErrExperimentNotRunning
+	}
+	_, err = r.pool.Exec(ctx, `
+		INSERT INTO experiment_assignments (experiment_key, session_id, variant)
+		VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`, key, sessionID, variant)
+	if err != nil {
+		return "", err
+	}
+	if err := r.pool.QueryRow(ctx, `SELECT variant FROM experiment_assignments WHERE experiment_key = $1 AND session_id = $2`, key, sessionID).Scan(&variant); err != nil {
+		return "", err
+	}
+	return variant, nil
+}
+
+func (r *PostgresExperimentRepository) Expose(key, sessionID, idempotencyKey string) (string, error) {
+	variant, err := r.Assign(key, sessionID)
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), queryTimeout)
+	defer cancel()
+	_, err = r.pool.Exec(ctx, `
+		INSERT INTO experiment_exposures (experiment_key, session_id, variant, idempotency_key)
+		VALUES ($1, $2, $3, NULLIF($4, ''))
+		ON CONFLICT (idempotency_key) DO NOTHING`, key, sessionID, variant, idempotencyKey)
+	if err != nil {
+		return "", err
+	}
+	return variant, nil
+}
+
+func (r *PostgresExperimentRepository) Report(key string, since time.Time) (*model.ExperimentReport, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), queryTimeout)
+	defer cancel()
+	experiment, err := scanExperiment(r.pool.QueryRow(ctx, `SELECT `+experimentColumns+` FROM experiments WHERE key = $1`, key))
+	if err != nil {
+		return nil, err
+	}
+
+	report := &model.ExperimentReport{Experiment: *experiment}
+	for _, variant := range experiment.Variants {
+		var exposed int
+		if err := r.pool.QueryRow(ctx, `
+			SELECT count(DISTINCT session_id) FROM experiment_exposures
+			WHERE experiment_key = $1 AND variant = $2 AND exposed_at >= $3`,
+			key, variant.Key, since).Scan(&exposed); err != nil {
+			return nil, err
+		}
+		row := model.VariantReport{Key: variant.Key, Exposed: exposed}
+		var costBasis int
+		if err := r.pool.QueryRow(ctx, `
+			SELECT
+				count(*),
+				count(*) FILTER (WHERE status = 'paid'),
+				COALESCE(sum(total) FILTER (WHERE status = 'paid'), 0)::bigint,
+				COALESCE(sum(shipping_subsidy) FILTER (WHERE status = 'paid'), 0)::bigint,
+				COALESCE(sum(COALESCE((shipment->>'provider_fee')::bigint, shipping_cost)) FILTER (WHERE status = 'paid'), 0)::bigint
+			FROM orders
+			WHERE created_at >= $1 AND analytics_session_id IN (
+				SELECT session_id FROM experiment_exposures
+				WHERE experiment_key = $2 AND variant = $3
+			)`, since, key, variant.Key).
+			Scan(&row.Orders, &row.Paid, &row.Revenue, &row.Subsidy, &costBasis); err != nil {
+			return nil, err
+		}
+		if err := r.pool.QueryRow(ctx, `
+			SELECT COALESCE(sum(COALESCE((item->>'cost_price')::bigint, 0) * (item->>'qty')::int), 0)::bigint
+			FROM orders o CROSS JOIN LATERAL jsonb_array_elements(o.items) item
+			WHERE o.status = 'paid' AND o.created_at >= $1 AND o.analytics_session_id IN (
+				SELECT session_id FROM experiment_exposures
+				WHERE experiment_key = $2 AND variant = $3
+			)`, since, key, variant.Key).Scan(&row.COGS); err != nil {
+			return nil, err
+		}
+		row.CM = row.Revenue - row.COGS - costBasis
+		if row.Paid > 0 {
+			row.AOV = row.Revenue / row.Paid
+		}
+		if row.Exposed > 0 {
+			row.CMperVisitor = row.CM / row.Exposed
+		}
+		report.Variants = append(report.Variants, row)
+	}
+	report.ChiSquare, report.SRMSuspect = srm(experiment.Variants, report.Variants)
+	return report, nil
+}

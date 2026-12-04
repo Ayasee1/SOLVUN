@@ -284,6 +284,8 @@ Public, consumed by the storefront:
 | `GET` | `/store/config` | Midtrans client key/environment and Turnstile site key |
 | `GET` | `/shipping/policy` | active free-shipping rule for the cart progress bar |
 | `POST` | `/events` | pseudonymous behaviour events for the admin funnel |
+| `POST` | `/experiments/assign` | deterministic variant assignment by session |
+| `POST` | `/experiments/exposure` | record that a variant was actually shown |
 | `GET` | `/products`, `/products/:id` | catalog |
 | `POST` | `/cart` | price and availability check |
 | `POST` | `/shipping/rates` | courier quotes |
@@ -309,6 +311,9 @@ Admin, all requiring a session:
 | `POST` | `/admin/orders/:id/refund` | full refund of a `needs_refund` order through Midtrans |
 | `GET`/`PUT` | `/admin/shipping` | read/update the free-shipping rule |
 | `GET` | `/admin/analytics` | funnel, revenue, AOV, CM, and shipping subsidy |
+| `GET`/`POST` | `/admin/experiments` | list/create experiments |
+| `PATCH` | `/admin/experiments/:key` | start/stop/draft an experiment |
+| `GET` | `/admin/experiments/:key/report` | per-variant CM and SRM check |
 | `GET` | `/admin/products` | product list, including hidden ones |
 | `PATCH` | `/admin/products/:id` | price, stock, visibility |
 | `DELETE` | `/admin/products/:id` | remove a product |
@@ -414,6 +419,26 @@ from the orders table; event properties are never trusted for totals.
 CM is before payment-gateway fees (not stored yet). If a provider fee is
 missing, CM uses the shipping the customer paid as that order's cost basis, so
 the number is conservative.
+
+## Experiments
+
+The dashboard's **Experiments** page creates server-side A/B/n tests:
+
+- assignment is deterministic by `session_id` and persisted on first use;
+- exposure is recorded separately, only when the variant is actually shown or
+  used;
+- the report shows per-variant exposed sessions, orders, paid orders, AOV, CM,
+  and **CM per visitor**;
+- a chi-square SRM check flags an exposure split that does not match the
+  configured weights.
+
+The storefront calls `POST /experiments/assign` with its session id and the
+experiment keys, then `POST /experiments/exposure` once the variant is applied.
+The experiment infrastructure is ready; wiring a specific shipping-policy
+variant is the next Phase 2 step. The design follows Kohavi, Tang & Xu (2020)
+on exposure logging, guardrails and SRM, and Athey & Imbens (2017) on causal
+policy evaluation; uplift models (Künzel et al., 2019) come after there is
+enough treatment/control data.
 
 ## Admin sign-in
 

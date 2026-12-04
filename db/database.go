@@ -165,6 +165,35 @@ CREATE INDEX IF NOT EXISTS analytics_events_time_idx ON analytics_events (occurr
 CREATE INDEX IF NOT EXISTS analytics_events_event_idx ON analytics_events (event);
 CREATE INDEX IF NOT EXISTS analytics_events_session_idx ON analytics_events (session_id);
 
+-- Controlled experiments. Assignment is deterministic by session; exposure is
+-- recorded only when a variant is actually shown/used.
+CREATE TABLE IF NOT EXISTS experiments (
+	key            TEXT PRIMARY KEY,
+	name           TEXT NOT NULL,
+	status         TEXT NOT NULL DEFAULT 'draft',
+	primary_metric TEXT NOT NULL DEFAULT 'cm_per_visitor',
+	variants       JSONB NOT NULL DEFAULT '[]',
+	created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+	updated_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS experiment_assignments (
+	experiment_key TEXT NOT NULL REFERENCES experiments(key) ON DELETE CASCADE,
+	session_id     TEXT NOT NULL,
+	variant        TEXT NOT NULL,
+	assigned_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+	PRIMARY KEY (experiment_key, session_id)
+);
+CREATE TABLE IF NOT EXISTS experiment_exposures (
+	id              BIGSERIAL PRIMARY KEY,
+	experiment_key  TEXT NOT NULL REFERENCES experiments(key) ON DELETE CASCADE,
+	session_id      TEXT NOT NULL,
+	variant         TEXT NOT NULL,
+	exposed_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+	idempotency_key TEXT UNIQUE
+);
+CREATE INDEX IF NOT EXISTS experiment_exposures_key_time_idx
+	ON experiment_exposures (experiment_key, exposed_at);
+
 -- The unpaid-order limits run on every checkout and count pending/expired
 -- rows by email or client IP; the sweeper scans pending rows by age. These
 -- indexes keep those checks from scanning the whole orders table as it grows.
