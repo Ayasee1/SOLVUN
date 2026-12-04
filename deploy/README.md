@@ -58,19 +58,26 @@ admin.example.com   A/AAAA  <server ip>
 
 ## 2. Server packages, clone, and service
 
-Ubuntu 24.04 on **amd64** is assumed: CI builds the API for `linux/amd64`.
-For an ARM VPS change `GOARCH` in the deployable-binary step of
-`.github/workflows/ci.yml`. The VPS does not need Go or Bun.
+Debian 13 (Trixie, PostgreSQL 17, nginx 1.26) or Ubuntu 24.04 (PostgreSQL 16)
+on **amd64** are supported. CI builds the API for `linux/amd64`; for an ARM VPS
+change `GOARCH` in the deployable-binary step of `.github/workflows/ci.yml`.
+The VPS does not need Go or Bun. Debian's minimal image may not include
+`sudo`; run these as root or install it first.
 
 ```bash
 sudo apt-get update
-sudo apt-get install -y git rsync curl postgresql-client rclone
+sudo apt-get install -y git rsync curl rclone
+sudo apt-get install -y postgresql postgresql-client nginx certbot
 
 git clone https://github.com/Ayasee1/SOLVUN.git ~/developer/golearn-staging
 
 # nginx roots; media survives deploys
 sudo mkdir -p /var/www/solvun/web /var/www/solvun/admin /var/www/solvun/media
 sudo chown -R "$USER": /var/www/solvun
+
+# local Postgres; skip this if DATABASE_URL points at a managed database
+sudo -u postgres createuser --pwprompt solvun
+sudo -u postgres createdb --owner=solvun solvun
 
 # user service: enabled now, started by the first deploy once a binary exists
 mkdir -p ~/.config/systemd/user
@@ -79,6 +86,9 @@ systemctl --user daemon-reload
 systemctl --user enable golearn-staging
 loginctl enable-linger "$USER"
 ```
+
+Expose only SSH, HTTP and HTTPS at the firewall. nginx is the only public
+listener; the API stays on `127.0.0.1:3001` and Postgres on localhost.
 
 If the clone lives elsewhere, edit `WorkingDirectory`, `EnvironmentFile` and
 `ExecStart` in the unit. The service runs as the user that owns the clone and
@@ -152,6 +162,9 @@ default), the `EnvironmentFile` from the unit. Start from `.env.example` and
 keep the file `0600`:
 
 ```env
+# Debian 13 installs PostgreSQL 17; the DSN is the same on Ubuntu 24.04.
+DATABASE_URL=postgres://solvun:<password>@127.0.0.1:5432/solvun?sslmode=disable
+
 # nginx runs on the same host, so trust its X-Forwarded-For header.
 TRUST_PROXY=true
 
@@ -190,16 +203,17 @@ connection sets `statement_timeout`, `lock_timeout`, and
 
 ```bash
 # use postgres-512mb.conf instead on a 512 MB VPS
+version=$(ls /etc/postgresql | sort -n | tail -1)
 sudo install -m 644 deploy/postgres-1gb.conf \
-  /etc/postgresql/16/main/conf.d/zz-solvun.conf
+  "/etc/postgresql/$version/main/conf.d/zz-solvun.conf"
 sudo systemctl restart postgresql
 
 sudo -u postgres psql -c "show shared_buffers; show work_mem; show max_connections;"
 ```
 
-The version in the path (`16`) is the package version on Ubuntu 24.04; adjust it
-if the VPS ships a different major. If `conf.d` is not included by the distro's
-`postgresql.conf`, append the same values to that file instead.
+The version in the path is the cluster major: **17 on Debian 13**, **16 on
+Ubuntu 24.04** (`pg_lsclusters` shows it). If `conf.d` is not included by the
+distro's `postgresql.conf`, append the same values to that file instead.
 
 On a 512 MB–1 GB VPS add swap so a backup or invoice spike cannot trigger the
 OOM killer:
@@ -494,6 +508,9 @@ missing, or if a path contains `..`.
 - **Health reports the wrong build**: the running process is still the old
   binary. The deploy rolls back by itself; check that the service's `ExecStart`
   points at the clone the script updates.
+- **`Failed to connect to bus`** when running `systemctl --user` over SSH:
+  export the runtime dir first (`export XDG_RUNTIME_DIR=/run/user/$(id -u)`)
+  and make sure `loginctl enable-linger "$USER"` was run.
 - **`rsync: command not found`**: `sudo apt-get install -y rsync` on the VPS.
 - **Uploads return 503**: `MEDIA_DIR` is empty or not writable by the service
   user. **nginx returns 403**: the file mode is too strict; the API writes 0644.

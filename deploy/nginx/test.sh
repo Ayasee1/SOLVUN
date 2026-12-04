@@ -11,7 +11,7 @@
 #
 # Usage:
 #   bash deploy/nginx/test.sh
-#   NGINX_IMAGE=nginx:1.27-alpine bash deploy/nginx/test.sh   # match the server
+#   NGINX_IMAGE=nginx:1.26-alpine bash deploy/nginx/test.sh   # match Debian 13
 #
 # Requires docker. Nothing outside a temp directory is touched.
 
@@ -19,7 +19,7 @@ set -euo pipefail
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 NGINX_DIR="$SCRIPT_DIR"
-IMAGE="${NGINX_IMAGE:-nginx:alpine}"
+IMAGE="${NGINX_IMAGE:-nginx:1.26-alpine}"
 HOSTS=(shop.example.com admin.example.com)
 
 info() { printf '\n== %s\n' "$*"; }
@@ -167,7 +167,7 @@ header_of() {
     shift
     curl -s -o /dev/null -D - "$@" \
         | tr -d '\r' \
-        | awk -v want="$(printf '%s' "$name" | tr 'A-Z' 'a-z')" \
+        | awk -v want="$(printf '%s' "$name" | tr '[:upper:]' '[:lower:]')" \
             'tolower($1) == want":" { print $2; exit }'
 }
 
