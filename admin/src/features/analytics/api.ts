@@ -20,6 +20,7 @@ export type AnalyticsSummary = {
   payment_fee: number
   payment_fee_orders: number
   provider_fee_orders: number
+  provider_cost: number
   cm_provisional: boolean
   gross_margin: number
   cm: number
