@@ -52,6 +52,18 @@ type VariantReport struct {
 	CM                int  `json:"cm"`
 	AOV               int  `json:"aov"`
 	CMperVisitor      int  `json:"cm_per_visitor"`
+	// Large-sample, fixed-horizon inference on CM per exposed session. Values
+	// are only shown when every arm has at least 30 exposed sessions; this is
+	// not a sequential test and must not be read as one.
+	CMStdErr          float64 `json:"cm_stderr"`
+	CMCI95Low         int     `json:"cm_ci95_low"`
+	CMCI95High        int     `json:"cm_ci95_high"`
+	CMDiff            int     `json:"cm_diff"`
+	CMDiffCI95Low     int     `json:"cm_diff_ci95_low"`
+	CMDiffCI95High    int     `json:"cm_diff_ci95_high"`
+	CMDiffPValue      float64 `json:"cm_diff_p_value"`
+	CMDiffSignificant bool    `json:"cm_diff_significant"`
+	CMDiffReliable    bool    `json:"cm_diff_reliable"`
 }
 
 // ExperimentReport is the admin read model. SRMSuspect is true when the
@@ -71,4 +83,7 @@ type ExperimentReport struct {
 	RequiredPerVariant int  `json:"required_per_variant"`
 	MinExposed         int  `json:"min_exposed"`
 	EnoughData         bool `json:"enough_data"`
+	// CMInferenceReady is true when every arm has at least 30 exposed sessions
+	// and per-arm variance can be estimated.
+	CMInferenceReady bool `json:"cm_inference_ready"`
 }
