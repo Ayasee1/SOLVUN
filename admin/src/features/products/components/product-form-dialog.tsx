@@ -36,6 +36,9 @@ export function ProductFormDialog({ product, onClose, onSaved }: Props) {
   const [weight, setWeight] = useState(
     product ? String(product.weight_gram) : ''
   )
+  const [cost, setCost] = useState(
+    product?.cost_price ? String(product.cost_price) : ''
+  )
   const [available, setAvailable] = useState(product?.is_available ?? true)
   const [images, setImages] = useState<string[]>(product?.images ?? [])
   const [imageURL, setImageURL] = useState('')
@@ -79,6 +82,7 @@ export function ProductFormDialog({ product, onClose, onSaved }: Props) {
     const parsedPrice = Number(price)
     const parsedStock = Number(stock)
     const parsedWeight = Number(weight)
+    const parsedCost = cost.trim() === '' ? 0 : Number(cost)
 
     if (!trimmedName) {
       toast.error('Name is required')
@@ -96,6 +100,10 @@ export function ProductFormDialog({ product, onClose, onSaved }: Props) {
       toast.error('Weight must be a positive integer (grams)')
       return
     }
+    if (!Number.isInteger(parsedCost) || parsedCost < 0) {
+      toast.error('Cost must be a non-negative integer (rupiah)')
+      return
+    }
     if (images.length > 8) {
       toast.error('At most 8 images')
       return
@@ -109,6 +117,7 @@ export function ProductFormDialog({ product, onClose, onSaved }: Props) {
       stock: parsedStock,
       is_available: available,
       weight_gram: parsedWeight,
+      cost_price: parsedCost,
     }
 
     setSaving(true)
@@ -195,9 +204,17 @@ export function ProductFormDialog({ product, onClose, onSaved }: Props) {
                 onChange={(event) => setWeight(event.target.value)}
               />
             </div>
-            <div className='flex items-end'>
+            <div className='grid gap-2'>
+              <Label htmlFor='cost'>Cost / HPP (IDR)</Label>
+              <Input
+                id='cost'
+                inputMode='numeric'
+                value={cost}
+                onChange={(event) => setCost(event.target.value)}
+                placeholder='65000'
+              />
               <p className='text-xs text-muted-foreground'>
-                Shipping is quoted from the weight and the destination.
+                Private to the dashboard; never sent to the storefront.
               </p>
             </div>
           </div>

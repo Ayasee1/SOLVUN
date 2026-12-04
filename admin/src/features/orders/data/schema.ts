@@ -73,6 +73,7 @@ export type Order = {
   total: number
   status: OrderStatus
   shipping_cost?: number
+  shipping_subsidy?: number
   courier?: string
   courier_service?: string
   snap_token?: string

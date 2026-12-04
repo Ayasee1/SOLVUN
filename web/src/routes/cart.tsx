@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { ArrowLeft, ImageIcon, Minus, Plus, ShoppingBag, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
@@ -6,7 +6,11 @@ import { Button } from '@/components/ui/button'
 import { OrderSummary } from '@/components/checkout/order-summary'
 import { useCart } from '@/features/cart/cart-store'
 import { toStockSnapshot } from '@/features/cart/cart-rules'
-import { fetchCartProducts } from '@/lib/api'
+import {
+  fetchCartProducts,
+  fetchShippingPolicy,
+  type ShippingPolicy,
+} from '@/lib/api'
 import { formatRupiah } from '@/lib/format'
 
 export const Route = createFileRoute('/cart')({ component: CartPage })
@@ -14,6 +18,21 @@ export const Route = createFileRoute('/cart')({ component: CartPage })
 function CartPage() {
   const { items, subtotal, count, setQty, remove, syncStock } = useCart()
   const stockNoticeShown = useRef(false)
+  const [shippingPolicy, setShippingPolicy] = useState<ShippingPolicy | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    fetchShippingPolicy()
+      .then((policy) => {
+        if (!cancelled) setShippingPolicy(policy)
+      })
+      .catch(() => {
+        // The progress bar is a convenience; checkout still enforces the rule.
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   // Refresh the stock snapshots so a bag saved yesterday cannot still offer
   // units that sold out or were hidden in the meantime.
@@ -76,6 +95,43 @@ function CartPage() {
           {count} {count === 1 ? 'item' : 'items'} ready for checkout.
         </p>
       </div>
+
+      {shippingPolicy?.enabled && shippingPolicy.threshold > 0 ? (
+        <div className='bg-muted/30 mt-6 rounded-2xl border p-4 sm:p-5'>
+          {subtotal >= shippingPolicy.threshold ? (
+            <p className='text-sm font-medium'>
+              Free shipping unlocked for the cheapest eligible courier.
+            </p>
+          ) : (
+            <>
+              <div className='flex items-baseline justify-between gap-4 text-sm'>
+                <span>
+                  Add{' '}
+                  <span className='font-semibold'>
+                    {formatRupiah(shippingPolicy.threshold - subtotal)}
+                  </span>{' '}
+                  more for free shipping
+                </span>
+                <span className='text-muted-foreground text-xs'>
+                  {formatRupiah(subtotal)} /{' '}
+                  {formatRupiah(shippingPolicy.threshold)}
+                </span>
+              </div>
+              <div className='bg-border mt-3 h-2 overflow-hidden rounded-full'>
+                <div
+                  className='bg-foreground h-full rounded-full transition-[width]'
+                  style={{
+                    width: `${Math.min(
+                      100,
+                      (subtotal / shippingPolicy.threshold) * 100
+                    )}%`,
+                  }}
+                />
+              </div>
+            </>
+          )}
+        </div>
+      ) : null}
 
       <div className='mt-8 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-8'>
         <div className='overflow-hidden rounded-2xl border bg-card shadow-xs'>

@@ -92,6 +92,7 @@ func (r *MemoryProductRepository) Create(input model.ProductInput) (*model.Produ
 		Stock:       input.Stock,
 		IsAvailable: available,
 		WeightGram:  input.WeightGram,
+		CostPrice:   input.CostPrice,
 		UpdatedAt:   time.Now(),
 	}
 	r.products = append(r.products, product)
@@ -185,6 +186,9 @@ func (r *MemoryProductRepository) UpdateProduct(id int, update model.ProductUpda
 	}
 	if update.WeightGram != nil {
 		product.WeightGram = *update.WeightGram
+	}
+	if update.CostPrice != nil {
+		product.CostPrice = *update.CostPrice
 	}
 	if update.Stock != nil {
 		product.Stock = *update.Stock

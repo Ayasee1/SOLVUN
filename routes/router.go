@@ -51,6 +51,7 @@ func SetupRoutes(app *fiber.App, ph *handler.ProductHandler, oh *handler.OrderHa
 	app.Post("/cart", limits.Handler(cartLimit, rateWindow), ph.AddToCart)
 
 	app.Post("/shipping/rates", limits.Handler(shippingLimit, rateWindow), sh.Rates)
+	app.Get("/shipping/policy", limits.Handler(pageLimit, rateWindow), sh.GetPolicy)
 
 	// Providers call these; both handlers verify the state with the provider
 	// before touching an order.
@@ -77,6 +78,8 @@ func SetupRoutes(app *fiber.App, ph *handler.ProductHandler, oh *handler.OrderHa
 	// admin only
 	admin := app.Group("/admin", middleware.AdminAuth(adminSessions))
 	admin.Get("/stats", oh.GetStats)
+	admin.Get("/shipping", sh.GetSettings)
+	admin.Put("/shipping", sh.UpdateSettings)
 	admin.Get("/orders", oh.GetOrders)
 	admin.Get("/orders/:id", oh.AdminGetOrderByID)
 	admin.Get("/orders/:id/invoice.pdf", oh.AdminInvoice)

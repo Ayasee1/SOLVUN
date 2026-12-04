@@ -88,6 +88,9 @@ CREATE TABLE IF NOT EXISTS products (
 ALTER TABLE products ADD COLUMN IF NOT EXISTS description TEXT NOT NULL DEFAULT '';
 ALTER TABLE products ADD COLUMN IF NOT EXISTS images JSONB NOT NULL DEFAULT '[]';
 ALTER TABLE products ADD COLUMN IF NOT EXISTS weight_gram BIGINT NOT NULL DEFAULT 0;
+-- cost_price is the HPP used by the dashboard's contribution-margin reports.
+-- It is never returned by the public storefront API.
+ALTER TABLE products ADD COLUMN IF NOT EXISTS cost_price BIGINT NOT NULL DEFAULT 0;
 
 CREATE TABLE IF NOT EXISTS orders (
 	id          UUID PRIMARY KEY,
@@ -123,11 +126,27 @@ ALTER TABLE orders ADD COLUMN IF NOT EXISTS shipment_last_attempt_at TIMESTAMPTZ
 -- Older rows predate the column, so backfill them before enforcing the shape
 -- the Go scanner expects (a non-null string).
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS client_ip TEXT;
+-- shipping_subsidy records how much of the quoted shipping we paid for the
+-- customer; shipping_cost is what the customer actually paid.
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS shipping_subsidy BIGINT NOT NULL DEFAULT 0;
 UPDATE orders SET client_ip = '' WHERE client_ip IS NULL;
 ALTER TABLE orders ALTER COLUMN client_ip SET DEFAULT '';
 ALTER TABLE orders ALTER COLUMN client_ip SET NOT NULL;
 
 CREATE INDEX IF NOT EXISTS orders_status_idx ON orders (status);
+
+-- One row holds the active free-shipping rule. Versioning/history can be added
+-- later without changing the checkout contract.
+CREATE TABLE IF NOT EXISTS shipping_settings (
+	id                    SMALLINT PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+	free_shipping_enabled BOOLEAN NOT NULL DEFAULT false,
+	free_shipping_threshold BIGINT NOT NULL DEFAULT 0,
+	max_subsidy           BIGINT NOT NULL DEFAULT 0,
+	zone_prefixes         TEXT NOT NULL DEFAULT '',
+	max_weight_gram       BIGINT NOT NULL DEFAULT 0,
+	updated_at            TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+INSERT INTO shipping_settings (id) VALUES (1) ON CONFLICT DO NOTHING;
 
 -- The unpaid-order limits run on every checkout and count pending/expired
 -- rows by email or client IP; the sweeper scans pending rows by age. These

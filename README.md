@@ -282,6 +282,7 @@ Public, consumed by the storefront:
 | --- | --- | --- |
 | `GET` | `/health` | liveness/readiness probe |
 | `GET` | `/store/config` | Midtrans client key/environment and Turnstile site key |
+| `GET` | `/shipping/policy` | active free-shipping rule for the cart progress bar |
 | `GET` | `/products`, `/products/:id` | catalog |
 | `POST` | `/cart` | price and availability check |
 | `POST` | `/shipping/rates` | courier quotes |
@@ -305,6 +306,7 @@ Admin, all requiring a session:
 | `GET` | `/admin/orders/:id` | order detail |
 | `POST` | `/admin/orders/:id/shipment` | create the shipment for a paid order whose provider call failed |
 | `POST` | `/admin/orders/:id/refund` | full refund of a `needs_refund` order through Midtrans |
+| `GET`/`PUT` | `/admin/shipping` | read/update the free-shipping rule |
 | `GET` | `/admin/products` | product list, including hidden ones |
 | `PATCH` | `/admin/products/:id` | price, stock, visibility |
 | `DELETE` | `/admin/products/:id` | remove a product |
@@ -359,8 +361,8 @@ and returned once in the create response as `access_token`.
 
 Products are managed from the dashboard (Orders → Products → **Add product**):
 
-- name, description, price, stock, weight (for shipping quotes) and
-  availability;
+- name, description, price, stock, weight (for shipping quotes), HPP/cost
+  (admin-only, never returned to the storefront) and availability;
 - images by upload (JPEG/PNG/WebP, up to 5 MB) or by pasting a `/path`/URL;
 - delete removes the row for good; old orders keep the item snapshot they were
   created with.
@@ -372,6 +374,26 @@ uploads are disabled and the button explains why.
 The database owns the catalog now: `catalog/*.json` only seeds an empty table.
 Edits from the dashboard survive restarts, and deleting a seeded product does
 not resurrect it.
+
+## Shipping policy
+
+The dashboard's **Settings → Shipping** page controls the free-shipping rule:
+
+- minimum cart subtotal;
+- maximum subsidy per order;
+- optional postal-code prefixes (zones);
+- optional maximum cart weight;
+- enable/disable.
+
+The server applies the rule to the **cheapest eligible courier only**; faster
+services remain at full price. `POST /shipping/rates` returns `discount`,
+`final_price` and `free_shipping` per rate, and `POST /orders` recomputes the
+same rule before reserving stock, so the browser cannot invent a discount. The
+cart shows a progress bar from `GET /shipping/policy`, and the subsidy is stored
+on the order for reporting.
+
+Biteship's later `order.price` webhook is still recorded separately as the
+provider fee and its difference from what the customer paid.
 
 ## Admin sign-in
 
@@ -551,6 +573,8 @@ MIDTRANS_* + SHIPPING_* (sandbox first)
 - [ ] `TURNSTILE_SECRET` + `TURNSTILE_SITE_KEY` set; `TURNSTILE_HOSTNAMES` is
       the real storefront host (never `localhost`), and the widget's domain
       list includes that host.
+- [ ] HPP filled for every product; free-shipping threshold/subsidy/zone set in
+      Settings → Shipping (or left disabled).
 - [ ] Firewall allows only 22, 80 and 443; Postgres and the API stay on
       localhost.
 - [ ] Postgres tuned for the VPS size (`deploy/README` 5b) and 2 GB swap added

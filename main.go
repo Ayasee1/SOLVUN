@@ -71,6 +71,7 @@ func main() {
 
 	var productRepo repository.ProductRepository
 	var orderRepo repository.OrderRepository
+	var shippingPolicyRepo repository.ShippingSettingsRepository
 
 	if cfg.DatabaseURL == "" {
 		// no database configured -> in-memory (dev/tests)
@@ -80,6 +81,7 @@ func main() {
 		memoryOrders.SetProducts(memoryProducts)
 		productRepo = memoryProducts
 		orderRepo = memoryOrders
+		shippingPolicyRepo = repository.NewMemoryShippingSettingsRepository()
 	} else {
 		pool, err := db.NewPool(ctx, cfg.DatabaseURL)
 		if err != nil {
@@ -108,6 +110,7 @@ func main() {
 		log.Println("connected to Postgres")
 		productRepo = repository.NewPostgresProductRepository(pool)
 		orderRepo = repository.NewPostgresOrderRepository(pool)
+		shippingPolicyRepo = repository.NewPostgresShippingSettingsRepository(pool)
 	}
 
 	paymentGateway := payment.NewMidtransGateway(cfg.MidtransServerKey, cfg.MidtransEnv, cfg.MidtransExpiryMinutes, cfg.StoreBaseURL)
@@ -143,10 +146,12 @@ func main() {
 	// Enables Midtrans signature verification on the payment webhook.
 	orderHandler.SetPaymentServerKey(cfg.MidtransServerKey)
 	orderHandler.SetShippingWebhookToken(cfg.BiteshipWebhookToken)
+	orderHandler.SetShippingPolicy(shippingPolicyRepo)
 	if cfg.ShippingProvider == "biteship" && cfg.BiteshipWebhookToken == "" {
 		log.Println("warning: BITESHIP_WEBHOOK_TOKEN is empty; the shipping webhook accepts any caller")
 	}
 	shippingHandler := handler.NewShippingHandler(shippingProvider, productRepo)
+	shippingHandler.SetPolicyRepository(shippingPolicyRepo)
 
 	turnstileEnabled := false
 	if cfg.TurnstileSecret != "" {
