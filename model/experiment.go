@@ -32,21 +32,26 @@ type Experiment struct {
 // metric while quietly hurting the business: unpaid orders, refunds, and
 // failed shipments.
 type VariantReport struct {
-	Key          string `json:"key"`
-	Exposed      int    `json:"exposed"`
-	Orders       int    `json:"orders"`
-	Paid         int    `json:"paid"`
-	Expired      int    `json:"expired"`
-	Revenue      int    `json:"revenue"`
-	COGS         int    `json:"cogs"`
-	Subsidy      int    `json:"subsidy"`
-	PaymentFee   int    `json:"payment_fee"`
-	Refunded     int    `json:"refunded"`
-	RefundAmount int    `json:"refund_amount"`
-	ShipFailed   int    `json:"shipment_failed"`
-	CM           int    `json:"cm"`
-	AOV          int    `json:"aov"`
-	CMperVisitor int    `json:"cm_per_visitor"`
+	Key     string `json:"key"`
+	Exposed int    `json:"exposed"`
+	Orders  int    `json:"orders"`
+	Paid    int    `json:"paid"`
+	Expired int    `json:"expired"`
+	// Cost coverage: CM is provisional when provider fees or HPP are missing.
+	ProviderFeeOrders int  `json:"provider_fee_orders"`
+	PaidLines         int  `json:"paid_lines"`
+	PricedLines       int  `json:"priced_lines"`
+	CMProvisional     bool `json:"cm_provisional"`
+	Revenue           int  `json:"revenue"`
+	COGS              int  `json:"cogs"`
+	Subsidy           int  `json:"subsidy"`
+	PaymentFee        int  `json:"payment_fee"`
+	Refunded          int  `json:"refunded"`
+	RefundAmount      int  `json:"refund_amount"`
+	ShipFailed        int  `json:"shipment_failed"`
+	CM                int  `json:"cm"`
+	AOV               int  `json:"aov"`
+	CMperVisitor      int  `json:"cm_per_visitor"`
 }
 
 // ExperimentReport is the admin read model. SRMSuspect is true when the

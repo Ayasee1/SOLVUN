@@ -92,3 +92,29 @@ func findVariantSession(t *testing.T, repo *repository.MemoryExperimentRepositor
 	t.Fatalf("could not find a session assigned to %q", want)
 	return ""
 }
+
+func TestApplyShippingExperimentCannotReenableDisabledPolicy(t *testing.T) {
+	repo := repository.NewMemoryExperimentRepository()
+	if _, err := repo.Create(model.Experiment{
+		Key:    shippingThresholdExperimentKey,
+		Name:   "Trying to bypass a kill switch",
+		Status: "running",
+		Variants: []model.ExperimentVariant{
+			{Key: "control", Weight: 50},
+			{Key: "treatment", Weight: 50, Params: map[string]any{
+				"enabled": true, "threshold": float64(1), "max_subsidy": float64(10000),
+			}},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	base := shipping.Policy{Enabled: false}
+	policy, variant := applyShippingExperiment(repo, "session-1234", base)
+	if variant != "" {
+		t.Errorf("experiment was exposed on a disabled policy: %q", variant)
+	}
+	if policy.Enabled {
+		t.Error("experiment re-enabled a policy blocked by the kill switch")
+	}
+}

@@ -124,6 +124,12 @@ ALTER TABLE orders ADD COLUMN IF NOT EXISTS shipment_attempts INT NOT NULL DEFAU
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS shipment_last_attempt_at TIMESTAMPTZ;
 -- Estimated gateway fee captured when the payment settles.
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS payment_fee BIGINT NOT NULL DEFAULT 0;
+-- Provider fees written before the Biteship field-name fix came from the
+-- order price fallback, not the courier cost. Keep them for audit but mark
+-- them so CM and the cost model never trust them.
+UPDATE orders
+SET shipment = jsonb_set(shipment, '{fee_source}', '"legacy_price_fallback"')
+WHERE jsonb_typeof(shipment) = 'object' AND shipment ? 'provider_fee' AND NOT (shipment ? 'fee_source');
 -- client_ip backs the unpaid-order limits; it is internal and never serialised.
 -- Older rows predate the column, so backfill them before enforcing the shape
 -- the Go scanner expects (a non-null string).

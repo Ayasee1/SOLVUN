@@ -140,6 +140,12 @@ func TestPostgresExperimentReport(t *testing.T) {
 		if row.Refunded != 1 || row.RefundAmount != 2000 || row.ShipFailed != 1 {
 			t.Errorf("guardrails = refunded %d/%d, failed %d", row.Refunded, row.RefundAmount, row.ShipFailed)
 		}
+		if row.ProviderFeeOrders != 1 || row.PaidLines != 1 || row.PricedLines != 1 {
+			t.Errorf("cost coverage = fee %d, lines %d/%d", row.ProviderFeeOrders, row.PricedLines, row.PaidLines)
+		}
+		if row.CMProvisional {
+			t.Error("CM should not be provisional when fee and HPP are complete")
+		}
 		// 12000 revenue - 1000 COGS - 4000 provider fee - 2000 refund - 300 fee
 		if row.CM != 4700 {
 			t.Errorf("CM = %d, want 4700", row.CM)

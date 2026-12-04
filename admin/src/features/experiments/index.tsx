@@ -331,7 +331,14 @@ export function Experiments() {
             <CardContent className='grid gap-3 md:grid-cols-2'>
               {report.variants.map((variant) => (
                 <div key={variant.key} className='rounded-xl border p-4'>
-                  <p className='font-mono text-sm font-medium'>{variant.key}</p>
+                  <div className='flex items-center gap-2'>
+                    <p className='font-mono text-sm font-medium'>
+                      {variant.key}
+                    </p>
+                    {variant.cm_provisional ? (
+                      <Badge variant='outline'>CM provisional</Badge>
+                    ) : null}
+                  </div>
                   <div className='mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-xs text-muted-foreground'>
                     <span>Exposed</span>
                     <span className='text-foreground tabular-nums'>
@@ -361,6 +368,14 @@ export function Experiments() {
                     <span>Payment fee</span>
                     <span className='text-foreground tabular-nums'>
                       {rupiah.format(variant.payment_fee)}
+                    </span>
+                    <span>Provider fee known</span>
+                    <span className='text-foreground tabular-nums'>
+                      {variant.provider_fee_orders}/{variant.paid}
+                    </span>
+                    <span>HPP lines</span>
+                    <span className='text-foreground tabular-nums'>
+                      {variant.priced_lines}/{variant.paid_lines}
                     </span>
                     <span>AOV</span>
                     <span className='text-foreground tabular-nums'>

@@ -284,7 +284,11 @@ export function Analytics() {
               <Stat
                 label='Contribution margin'
                 value={rupiah.format(data.cm)}
-                hint={`${rupiah.format(data.cm_per_order)} per paid order`}
+                hint={
+                  data.cm_provisional
+                    ? 'Provisional: provider fee or HPP is missing'
+                    : `${rupiah.format(data.cm_per_order)} per paid order`
+                }
               />
               <Stat
                 label='Units sold'
@@ -323,14 +327,17 @@ export function Analytics() {
               />
             </div>
 
-            {data.cogs_coverage_pct < 100 ? (
+            {data.cm_provisional ? (
               <Card className='border-amber-500/50'>
                 <CardHeader>
-                  <CardTitle>Cost price is incomplete</CardTitle>
+                  <CardTitle>CM is provisional</CardTitle>
                   <CardDescription>
-                    Only {data.priced_lines} of {data.paid_lines} paid order
-                    lines have a HPP ({data.cogs_coverage_pct}%). CM is
-                    overstated until every product is priced.
+                    HPP covers {data.priced_lines}/{data.paid_lines} paid lines
+                    and provider cost is known for {data.provider_fee_orders}/
+                    {data.paid_orders} paid orders. Missing provider fees use
+                    the shipping the customer paid as a neutral placeholder,
+                    which can still overstate CM; do not use this for a policy
+                    decision yet.
                   </CardDescription>
                 </CardHeader>
               </Card>

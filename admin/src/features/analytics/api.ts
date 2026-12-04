@@ -19,6 +19,8 @@ export type AnalyticsSummary = {
   refunds: number
   payment_fee: number
   payment_fee_orders: number
+  provider_fee_orders: number
+  cm_provisional: boolean
   gross_margin: number
   cm: number
   aov: number
@@ -29,6 +31,8 @@ export type AnalyticsSummary = {
   units: number
   units_per_order: number
   paid_sessions: number
+  paid_sessions_with_view: number
+  paid_sessions_with_checkout: number
   view_to_paid_pct: number
   checkout_to_paid_pct: number
   subsidy_pct: number

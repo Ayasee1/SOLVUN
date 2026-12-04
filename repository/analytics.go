@@ -11,6 +11,11 @@ import (
 	"golearn/model"
 )
 
+// knownProviderFeeSQL returns the recorded courier cost only when the row came
+// from a real fee field. Older rows marked legacy_price_fallback used the order
+// price by mistake and must not enter CM or the cost model.
+const knownProviderFeeSQL = `(CASE WHEN shipment ? 'provider_fee' AND COALESCE(shipment->>'fee_source', '') <> 'legacy_price_fallback' THEN (shipment->>'provider_fee')::bigint END)`
+
 // AnalyticsRepository stores browser events and computes the admin Insights
 // summary. Order revenue/CM always comes from the orders table, never from
 // browser-supplied properties.
@@ -169,19 +174,22 @@ func (r *PostgresAnalyticsRepository) Summary(since time.Time) (model.AnalyticsS
 			COALESCE(sum(total) FILTER (WHERE status = 'paid'), 0)::bigint,
 			COALESCE(sum(shipping_cost) FILTER (WHERE status = 'paid'), 0)::bigint,
 			COALESCE(sum(shipping_subsidy) FILTER (WHERE status = 'paid'), 0)::bigint,
-			COALESCE(sum(COALESCE((shipment->>'provider_fee')::bigint, 0)) FILTER (WHERE status = 'paid'), 0)::bigint,
-			COALESCE(sum(COALESCE((shipment->>'fee_difference')::bigint, 0)) FILTER (WHERE status = 'paid'), 0)::bigint,
+			COALESCE(sum(`+knownProviderFeeSQL+`) FILTER (WHERE status = 'paid'), 0)::bigint,
+			COALESCE(sum(CASE WHEN COALESCE(shipment->>'fee_source', '') <> 'legacy_price_fallback'
+				THEN (shipment->>'fee_difference')::bigint END) FILTER (WHERE status = 'paid'), 0)::bigint,
 			COALESCE(sum(COALESCE((refund->>'amount')::bigint, 0)) FILTER (WHERE status = 'paid' AND refund IS NOT NULL), 0)::bigint,
 			COALESCE(sum(payment_fee) FILTER (WHERE status = 'paid'), 0)::bigint,
 			count(*) FILTER (WHERE status = 'paid' AND payment_fee > 0),
+			count(*) FILTER (WHERE status = 'paid' AND `+knownProviderFeeSQL+` IS NOT NULL),
 			count(*) FILTER (WHERE status IN ('refunded', 'needs_refund') OR refund IS NOT NULL),
-			COALESCE(sum(COALESCE((shipment->>'provider_fee')::bigint, shipping_cost)) FILTER (WHERE status = 'paid'), 0)::bigint
+			COALESCE(sum(COALESCE(`+knownProviderFeeSQL+`, shipping_cost)) FILTER (WHERE status = 'paid'), 0)::bigint
 		FROM orders
 		WHERE created_at >= $1`, since).
 		Scan(&summary.Funnel.Orders, &summary.PaidOrders, &summary.Revenue,
 			&summary.ShippingCost, &summary.Subsidy, &summary.ProviderFee,
 			&summary.FeeDifference, &summary.Refunds, &summary.PaymentFee,
-			&summary.PaymentFeeOrders, &summary.RefundedOrders, &providerCost); err != nil {
+			&summary.PaymentFeeOrders, &summary.ProviderFeeOrders,
+			&summary.RefundedOrders, &providerCost); err != nil {
 		return model.AnalyticsSummary{}, err
 	}
 	summary.Funnel.Paid = summary.PaidOrders
@@ -202,6 +210,21 @@ func (r *PostgresAnalyticsRepository) Summary(since time.Time) (model.AnalyticsS
 		FROM orders
 		WHERE status = 'paid' AND created_at >= $1 AND analytics_session_id <> ''`, since).
 		Scan(&summary.PaidSessions); err != nil {
+		return model.AnalyticsSummary{}, err
+	}
+
+	// Conversion numerators must be a subset of the funnel denominators. Join
+	// paid sessions to the events that put them in each step, so a session that
+	// paid without a product view cannot push conversion above 100%.
+	if err := r.pool.QueryRow(ctx, `
+		SELECT
+			count(DISTINCT o.analytics_session_id) FILTER (WHERE e.event = 'product_view'),
+			count(DISTINCT o.analytics_session_id) FILTER (WHERE e.event = 'checkout_started')
+		FROM orders o
+		JOIN analytics_events e ON e.session_id = o.analytics_session_id
+		WHERE o.status = 'paid' AND o.created_at >= $1
+			AND o.analytics_session_id <> '' AND e.occurred_at >= $1`, since).
+		Scan(&summary.PaidSessionsWithView, &summary.PaidSessionsWithCheckout); err != nil {
 		return model.AnalyticsSummary{}, err
 	}
 
@@ -228,11 +251,13 @@ func (r *PostgresAnalyticsRepository) Summary(since time.Time) (model.AnalyticsS
 		summary.CMperOrder = summary.CM / summary.PaidOrders
 		summary.UnitsPerOrder = round1(float64(summary.Units) / float64(summary.PaidOrders))
 	}
+	summary.CMProvisional = summary.PaidOrders > 0 &&
+		(summary.COGSCoveragePct < 100 || summary.ProviderFeeOrders < summary.PaidOrders)
 	if summary.Funnel.Views > 0 {
-		summary.ViewToPaidPct = round1(float64(summary.PaidSessions) * 100 / float64(summary.Funnel.Views))
+		summary.ViewToPaidPct = round1(float64(summary.PaidSessionsWithView) * 100 / float64(summary.Funnel.Views))
 	}
 	if summary.Funnel.CheckoutStarted > 0 {
-		summary.CheckoutToPaidPct = round1(float64(summary.PaidSessions) * 100 / float64(summary.Funnel.CheckoutStarted))
+		summary.CheckoutToPaidPct = round1(float64(summary.PaidSessionsWithCheckout) * 100 / float64(summary.Funnel.CheckoutStarted))
 	}
 	if summary.Revenue > 0 {
 		summary.SubsidyPct = round1(float64(summary.Subsidy) * 100 / float64(summary.Revenue))
@@ -273,11 +298,12 @@ func (r *PostgresAnalyticsRepository) shippingBreakdown(ctx context.Context, sin
 			count(*) FILTER (WHERE status = 'paid'),
 			COALESCE(sum(shipping_cost) FILTER (WHERE status = 'paid'), 0)::bigint,
 			COALESCE(sum(shipping_subsidy) FILTER (WHERE status = 'paid'), 0)::bigint,
-			COALESCE(sum(COALESCE((shipment->>'provider_fee')::bigint, 0)) FILTER (WHERE status = 'paid'), 0)::bigint,
-			count(*) FILTER (WHERE status = 'paid' AND shipment->>'provider_fee' IS NOT NULL),
-			COALESCE(sum(COALESCE((shipment->>'fee_difference')::bigint, 0)) FILTER (WHERE status = 'paid'), 0)::bigint,
+			COALESCE(sum(`+knownProviderFeeSQL+`) FILTER (WHERE status = 'paid'), 0)::bigint,
+			count(*) FILTER (WHERE status = 'paid' AND `+knownProviderFeeSQL+` IS NOT NULL),
+			COALESCE(sum(CASE WHEN COALESCE(shipment->>'fee_source', '') <> 'legacy_price_fallback'
+				THEN (shipment->>'fee_difference')::bigint END) FILTER (WHERE status = 'paid'), 0)::bigint,
 			COALESCE(sum(COALESCE((refund->>'amount')::bigint, 0)) FILTER (WHERE status = 'paid' AND refund IS NOT NULL), 0)::bigint,
-			COALESCE(sum(shipping_cost - COALESCE((shipment->>'provider_fee')::bigint, shipping_cost)) FILTER (WHERE status = 'paid'), 0)::bigint
+			COALESCE(sum(shipping_cost - COALESCE(`+knownProviderFeeSQL+`, shipping_cost)) FILTER (WHERE status = 'paid'), 0)::bigint
 		FROM orders
 		WHERE created_at >= $1
 		GROUP BY 1
@@ -331,7 +357,7 @@ func (r *PostgresAnalyticsRepository) ShippingCostModel(since time.Time) (model.
 					SELECT sum((item->>'weight_gram')::int * (item->>'qty')::int)
 					FROM jsonb_array_elements(items) item
 				), 0) AS weight_gram,
-				(shipment->>'provider_fee')::bigint AS provider_fee,
+				`+knownProviderFeeSQL+` AS provider_fee,
 				shipping_cost,
 				shipping_subsidy
 			FROM orders

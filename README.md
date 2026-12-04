@@ -457,8 +457,24 @@ order, so a browser cannot fake a paid order.
 
 CM is after the fees that were recorded, but gateway fees are an estimate. If a
 provider fee is missing, CM uses the shipping the customer paid as that order's
-cost basis, so the number is conservative. Refunds on paid orders are
+cost basis. That is a neutral placeholder, **not a conservative one**: when the
+real courier cost is higher than what the customer paid, CM is still overstated.
+The Insights response therefore includes `provider_fee_orders` and
+`cm_provisional`; the dashboard shows a provisional warning until every paid
+order has a provider fee and every line has a HPP. Refunds on paid orders are
 subtracted.
+
+Biteship documents the `order.price` field as **`shippment_fee`** (two `p`). The
+webhook accepts both spellings, but never treats the `price` field as the
+courier cost: `price` is what the customer is charged. Rows written before this
+fix carry `fee_source: "legacy_price_fallback"` and are excluded from CM, the
+shipping economics table, and the expected-cost model.
+
+Conversion is defined narrowly: `view → paid` counts paid sessions that also
+emitted `product_view` in the window, and `checkout → paid` counts paid sessions
+that also emitted `checkout_started`. Numerators are therefore subsets of the
+denominators and cannot exceed 100%. A paid session without those events is
+reported separately as `paid_sessions`, not silently added to a funnel step.
 
 ### Expected shipping cost (shadow)
 
@@ -524,14 +540,47 @@ variant params:
 }
 ```
 
-`threshold`, `max_subsidy`, and `enabled` are read by the server for the rates
-quote, the cart progress bar, and order creation, so the customer is charged the
-same price they saw. The report joins orders to the pseudonymous session and
-counts one exposure per session, not one per page view.
+`threshold` and `max_subsidy` are read by the server for the rates quote and
+order creation, so the customer is charged the same price they saw. Experiments
+may only tune an **enabled** policy: they can never re-enable a rule disabled by
+a kill switch or a non-matching condition. The report joins orders to the
+pseudonymous session and counts one exposure per session, not one per page view.
 
 The design follows Kohavi, Tang & Xu (2020) on exposure logging, guardrails and
 SRM, and Athey & Imbens (2017) on causal policy evaluation; uplift models
 (Künzel et al., 2019) come after there is enough treatment/control data.
+
+## Design references
+
+The implementation mixes shipping/pricing, behavioral, and experimentation
+literature rather than optimizing a single metric:
+
+- **Shipping fee partitioning and thresholds**: Lewis (2006, *Journal of
+  Retailing*), Lewis, Singh & Fay (2006, *Marketing Science*), Gümüş, Li & Oh
+  (2013, *Production and Operations Management*). Informs the threshold plus
+  subsidy-cap design and the shipping economics report.
+- **Zero price and progress framing**: Shampanier, Mazar & Ariely (2007,
+  *Marketing Science*), Kivetz, Urminsky & Zheng (2006, *Journal of Marketing
+  Research*), Nunes & Drèze (2006, *Journal of Consumer Research*). Informs the
+  cart progress bar and why the copy says “up to” instead of promising free
+  shipping.
+- **Partitioned prices and mental accounting**: Morwitz, Greenleaf & Johnson
+  (1998, *Journal of Marketing Research*), Bertini & Wathieu (2008, *Marketing
+  Science*), Thaler (1985, *Marketing Science*). Informs showing shipping and
+  subsidy separately.
+- **Experiments and policy evaluation**: Kohavi, Tang & Xu (2020, *Trustworthy
+  Online Controlled Experiments*), Athey & Imbens (2017, *Journal of Economic
+  Perspectives*). Informs assignment, exposure, SRM, guardrails, and the
+  sample-size check.
+- **Dynamic pricing and learning**: den Boer (2015, *Surveys in Operations
+  Research and Management Science*), Elmaghraby & Keskinocak (2003, *Management
+  Science*). Informs why threshold changes stay versioned and tested rather than
+  adaptive per person.
+- **Heterogeneous effects and ML debt**: Künzel et al. (2019, *PNAS*), Sculley
+  et al. (2015, *NeurIPS*). Reserved for the uplift/shadow phases.
+- **Provider payload**: Biteship API Reference, Webhook →
+  [Order Price](https://biteship.com/id/docs/api/webhook/overview), which
+  documents `shippment_fee` and the `price` field.
 
 ## Admin sign-in
 

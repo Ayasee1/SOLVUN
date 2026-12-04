@@ -20,6 +20,11 @@ function CartPage() {
   const { items, subtotal, count, setQty, remove, syncStock } = useCart()
   const stockNoticeShown = useRef(false)
   const [shippingPolicy, setShippingPolicy] = useState<ShippingPolicy | null>(null)
+  const shippingRestricted = Boolean(
+    shippingPolicy &&
+      ((shippingPolicy.zone_prefixes?.length ?? 0) > 0 ||
+        (shippingPolicy.max_weight_gram ?? 0) > 0)
+  )
 
   useEffect(() => {
     // An empty cart shows no progress bar, so it must not count as an
@@ -104,9 +109,12 @@ function CartPage() {
         <div className='bg-muted/30 mt-6 rounded-2xl border p-4 sm:p-5'>
           {subtotal >= shippingPolicy.threshold ? (
             <p className='text-sm font-medium'>
-              Free shipping applied to the cheapest eligible courier, up to{' '}
-              {formatRupiah(shippingPolicy.max_subsidy)}. Your final shipping
-              price is shown at checkout.
+              Free-shipping minimum reached. The cheapest eligible courier is
+              subsidised up to {formatRupiah(shippingPolicy.max_subsidy)} at
+              checkout.
+              {shippingRestricted
+                ? ' Eligibility depends on your destination and cart weight.'
+                : ' Your final shipping price is shown at checkout.'}
             </p>
           ) : (
             <>
@@ -116,7 +124,8 @@ function CartPage() {
                   <span className='font-semibold'>
                     {formatRupiah(shippingPolicy.threshold - subtotal)}
                   </span>{' '}
-                  more for free shipping
+                  more to reach the free-shipping minimum
+                  {shippingRestricted ? ' (eligible destinations)' : ''}
                 </span>
                 <span className='text-muted-foreground text-xs'>
                   {formatRupiah(subtotal)} /{' '}

@@ -176,8 +176,9 @@ func (h *ShippingHandler) GetPolicy(c *fiber.Ctx) error {
 	})
 }
 
-// GetSettings and UpdateSettings are the admin endpoints behind the shipping
-// settings form. The policy is intentionally a single active row for now.
+// GetSettings and UpdateSettings are the legacy admin endpoints. Reads return
+// the effective top-priority policy; writes create a new active version through
+// the versioned policy repository.
 func (h *ShippingHandler) GetSettings(c *fiber.Ctx) error {
 	return h.GetPolicy(c)
 }

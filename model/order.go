@@ -164,6 +164,11 @@ type ShipmentInfo struct {
 	ProviderFee   int        `json:"provider_fee,omitempty"`
 	FeeDifference int        `json:"fee_difference,omitempty"`
 	FeeUpdatedAt  *time.Time `json:"fee_updated_at,omitempty"`
+	// FeeSource records which webhook field supplied the cost. Biteship's
+	// documented order.price payload spells it "shippment_fee"; older rows may
+	// carry "legacy_price_fallback" from the removed price fallback and must not
+	// be used in CM.
+	FeeSource string `json:"fee_source,omitempty"`
 }
 
 // RefundInfo records a refund issued through the payment gateway.

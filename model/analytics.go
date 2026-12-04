@@ -52,8 +52,12 @@ type AnalyticsSummary struct {
 	// orders have a non-zero fee. CM subtracts the fee that was recorded.
 	PaymentFee       int `json:"payment_fee"`
 	PaymentFeeOrders int `json:"payment_fee_orders"`
-	GrossMargin      int `json:"gross_margin"`
-	CM               int `json:"cm"`
+	// ProviderFeeOrders counts paid orders whose courier cost is actually known.
+	// CM is provisional until every paid order has one and every line has a HPP.
+	ProviderFeeOrders int  `json:"provider_fee_orders"`
+	CMProvisional     bool `json:"cm_provisional"`
+	GrossMargin       int  `json:"gross_margin"`
+	CM                int  `json:"cm"`
 	// Paid line items and how many of them have a cost price. CM is only
 	// trustworthy when every paid line is priced; the admin shows a warning
 	// otherwise.
@@ -61,15 +65,17 @@ type AnalyticsSummary struct {
 	PricedLines     int `json:"priced_lines"`
 	COGSCoveragePct int `json:"cogs_coverage_pct"`
 	// Units sold and per paid order, plus conversion from the funnel.
-	Units             int     `json:"units"`
-	UnitsPerOrder     float64 `json:"units_per_order"`
-	PaidSessions      int     `json:"paid_sessions"`
-	ViewToPaidPct     float64 `json:"view_to_paid_pct"`
-	CheckoutToPaidPct float64 `json:"checkout_to_paid_pct"`
-	SubsidyPct        float64 `json:"subsidy_pct"`
-	RefundedOrders    int     `json:"refunded_orders"`
-	AOV               int     `json:"aov"`
-	CMperOrder        int     `json:"cm_per_order"`
+	Units                    int     `json:"units"`
+	UnitsPerOrder            float64 `json:"units_per_order"`
+	PaidSessions             int     `json:"paid_sessions"`
+	PaidSessionsWithView     int     `json:"paid_sessions_with_view"`
+	PaidSessionsWithCheckout int     `json:"paid_sessions_with_checkout"`
+	ViewToPaidPct            float64 `json:"view_to_paid_pct"`
+	CheckoutToPaidPct        float64 `json:"checkout_to_paid_pct"`
+	SubsidyPct               float64 `json:"subsidy_pct"`
+	RefundedOrders           int     `json:"refunded_orders"`
+	AOV                      int     `json:"aov"`
+	CMperOrder               int     `json:"cm_per_order"`
 }
 
 // ShippingBreakdown is one row of paid-order shipping economics, grouped by
