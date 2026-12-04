@@ -252,6 +252,32 @@ Point the providers at the public host, not at the internal port:
 | Midtrans | `https://shop.example.com/api/orders/notification` |
 | Biteship | `https://shop.example.com/api/shipping/notification?token=<BITESHIP_WEBHOOK_TOKEN>` |
 
+### Biteship specifics
+
+- **Live keys need an activation request.** A `biteship_live.` key alone is not
+  enough: in the dashboard choose the key, installed couriers, a test order id,
+  and submit the activation form; wait until the order API shows **Aktif**.
+  Sandbox (`biteship_test.`) order API is active by default.
+- **Check the plan before launch.** As of the current docs, Starter includes
+  100 orders/month but zero rates/tracking/maps quota (those are charged from
+  the Bitepoints wallet), and allows 3 installed couriers. Grow includes 10k
+  rates, 2k tracking and 2k orders. Orders have no overage; they are rejected
+  when the quota is exhausted.
+- **The webhook installation probe is an empty POST.** Biteship only saves the
+  URL after it answers `2xx` to a bodyless request. The handler now acknowledges
+  that probe after checking the token; do not put the webhook behind a rule
+  that rejects empty JSON bodies.
+- The webhook URL is
+  `https://shop.example.com/api/shipping/notification?token=<BITESHIP_WEBHOOK_TOKEN>`.
+  Biteship sends from **43.218.194.247**; allow it through the firewall/WAF.
+- **Retries are off by default.** Enable 1–3 retries in the webhook settings;
+  otherwise a missed `order.status` leaves the order page stale.
+- **`order.price` is not reconciled by this app.** Biteship can change the
+  shipment price when the measured weight differs from the order weight. The
+  customer has already paid, so decide whether the business absorbs the
+  difference or whether ops should follow it up; the webhook is delivered but
+  currently ignored beyond `order.status` tracking.
+
 ## 7. Verify
 
 ```bash
