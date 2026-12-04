@@ -180,7 +180,8 @@ type createOrderRequest struct {
 	Courier        string        `json:"courier"`
 	CourierService string        `json:"courier_service"`
 	// TurnstileToken is the cf-turnstile-response value from the widget.
-	TurnstileToken string `json:"cf-turnstile-response"`
+	TurnstileToken     string `json:"cf-turnstile-response"`
+	AnalyticsSessionID string `json:"analytics_session_id"`
 }
 
 // create order handler
@@ -203,12 +204,13 @@ func (h *OrderHandler) CreateOrder(c *fiber.Ctx) error {
 	}
 
 	order := model.UserOrder{
-		Username:  req.Username,
-		Email:     req.Email,
-		Phone:     req.Phone,
-		Address:   req.Address,
-		OrderItem: req.OrderItem,
-		ClientIP:  c.IP(),
+		Username:           req.Username,
+		Email:              req.Email,
+		Phone:              req.Phone,
+		Address:            req.Address,
+		OrderItem:          req.OrderItem,
+		ClientIP:           c.IP(),
+		AnalyticsSessionID: req.AnalyticsSessionID,
 	}
 
 	if len(order.OrderItem) == 0 {

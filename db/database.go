@@ -129,6 +129,8 @@ ALTER TABLE orders ADD COLUMN IF NOT EXISTS client_ip TEXT;
 -- shipping_subsidy records how much of the quoted shipping we paid for the
 -- customer; shipping_cost is what the customer actually paid.
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS shipping_subsidy BIGINT NOT NULL DEFAULT 0;
+-- ties a paid order back to the browser funnel without storing an identity.
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS analytics_session_id TEXT NOT NULL DEFAULT '';
 UPDATE orders SET client_ip = '' WHERE client_ip IS NULL;
 ALTER TABLE orders ALTER COLUMN client_ip SET DEFAULT '';
 ALTER TABLE orders ALTER COLUMN client_ip SET NOT NULL;
@@ -147,6 +149,21 @@ CREATE TABLE IF NOT EXISTS shipping_settings (
 	updated_at            TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 INSERT INTO shipping_settings (id) VALUES (1) ON CONFLICT DO NOTHING;
+
+-- Browser behaviour events for the admin funnel. Money always comes from the
+-- orders table; properties are untrusted display data.
+CREATE TABLE IF NOT EXISTS analytics_events (
+	id              BIGSERIAL PRIMARY KEY,
+	occurred_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+	event           TEXT NOT NULL,
+	session_id      TEXT NOT NULL,
+	path            TEXT NOT NULL DEFAULT '',
+	properties      JSONB NOT NULL DEFAULT '{}',
+	idempotency_key TEXT UNIQUE
+);
+CREATE INDEX IF NOT EXISTS analytics_events_time_idx ON analytics_events (occurred_at);
+CREATE INDEX IF NOT EXISTS analytics_events_event_idx ON analytics_events (event);
+CREATE INDEX IF NOT EXISTS analytics_events_session_idx ON analytics_events (session_id);
 
 -- The unpaid-order limits run on every checkout and count pending/expired
 -- rows by email or client IP; the sweeper scans pending rows by age. These

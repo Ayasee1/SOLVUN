@@ -17,7 +17,7 @@ func TestHealthReportsInjectedBuild(t *testing.T) {
 	app := fiber.New()
 	// Route registration only needs method values; the handlers are not called
 	// for /health, so nil is fine here.
-	SetupRoutes(app, nil, nil, nil, nil, nil, nil, false)
+	SetupRoutes(app, nil, nil, nil, nil, nil, nil, nil, false)
 
 	resp, err := app.Test(httptest.NewRequest(http.MethodGet, "/health", nil))
 	if err != nil {

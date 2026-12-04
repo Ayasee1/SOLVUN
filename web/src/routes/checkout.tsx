@@ -36,6 +36,7 @@ import { toStockSnapshot } from '@/features/cart/cart-rules'
 import { applyPinnedPlace, type AddressField, type AutoFilledAddress, type PinnedPlace } from '@/lib/address'
 import { api, ApiError, fetchShippingRates, fetchCartProducts, type ShippingRate } from '@/lib/api'
 import { formatRupiah } from '@/lib/format'
+import { analyticsSessionID, track } from '@/lib/analytics'
 import { cn } from '@/lib/utils'
 
 export const Route = createFileRoute('/checkout')({ component: Checkout })
@@ -65,6 +66,8 @@ type StoreConfig = {
 type CreatedOrder = {
   id: string
   total: number
+  shipping_cost?: number
+  shipping_subsidy?: number
   snap_token?: string
   payment_url?: string
   access_token?: string
@@ -126,6 +129,7 @@ function Checkout() {
   )
   const [filling, setFilling] = useState(false)
   const formRef = useRef<HTMLFormElement>(null)
+  const checkoutTracked = useRef(false)
   const turnstileRef = useRef<TurnstileHandle>(null)
   const stockNoticeShown = useRef(false)
   const latestForm = useRef(form)
@@ -151,6 +155,24 @@ function Checkout() {
       cancelled = true
     }
   }, [])
+
+  useEffect(() => {
+    if (checkoutTracked.current) return
+    checkoutTracked.current = true
+    track('checkout_started')
+  }, [])
+
+  useEffect(() => {
+    if (!selected) return
+    const rate = rates.find((item) => key(item) === selected)
+    if (!rate) return
+    track('shipping_selected', {
+      courier: rate.courier,
+      service: rate.service,
+      price: rate.final_price ?? rate.price,
+      free_shipping: Boolean(rate.free_shipping),
+    })
+  }, [selected, rates])
 
   const selectedRate = useMemo(
     () => rates.find((rate) => key(rate) === selected),
@@ -407,8 +429,15 @@ function Checkout() {
           qty: item.qty,
         })),
         'cf-turnstile-response': turnstileToken,
+        analytics_session_id: analyticsSessionID(),
       })
 
+      track('order_created', {
+        order_id: order.id,
+        total: order.total,
+        shipping_cost: order.shipping_cost ?? 0,
+        shipping_subsidy: order.shipping_subsidy ?? 0,
+      })
       clear()
       clearDraft()
       setPayment(order)

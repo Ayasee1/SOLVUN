@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useCart } from '@/features/cart/cart-store'
 import { fetchProduct, fetchProducts, type Product } from '@/lib/api'
+import { track } from '@/lib/analytics'
 import { formatRupiah } from '@/lib/format'
 
 export const Route = createFileRoute('/product/$productId')({
@@ -34,7 +35,10 @@ function ProductDetail() {
     setActive(0)
 
     fetchProduct(id)
-      .then(setProduct)
+      .then((value) => {
+        setProduct(value)
+        track('product_view', { product_id: value.id, price: value.price })
+      })
       .catch((error: unknown) =>
         toast.error(error instanceof Error ? error.message : 'Product not found')
       )

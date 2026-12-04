@@ -28,6 +28,9 @@ const (
 	// Webhooks are retried by the providers, so the limit is generous: it caps
 	// amplification, not normal traffic.
 	webhookLimit = 120
+	// Behaviour events are batched by the storefront; this caps abuse without
+	// dropping normal browsing.
+	analyticsLimit = 120
 )
 
 // BuildVersion is the commit the running binary was built from. CI injects it
@@ -36,7 +39,7 @@ const (
 var BuildVersion = "dev"
 
 // SetupRoutes sets up the routes for the Fiber application
-func SetupRoutes(app *fiber.App, ph *handler.ProductHandler, oh *handler.OrderHandler, sh *handler.ShippingHandler, sc *handler.StoreConfigHandler, adminAuth *handler.AdminAuthHandler, adminSessions *session.Store, rateLimitEnabled bool) {
+func SetupRoutes(app *fiber.App, ph *handler.ProductHandler, oh *handler.OrderHandler, sh *handler.ShippingHandler, sc *handler.StoreConfigHandler, ah *handler.AnalyticsHandler, adminAuth *handler.AdminAuthHandler, adminSessions *session.Store, rateLimitEnabled bool) {
 	limits := middleware.RateLimits{Enabled: rateLimitEnabled}
 
 	// health check for deploys and uptime probes
@@ -51,6 +54,7 @@ func SetupRoutes(app *fiber.App, ph *handler.ProductHandler, oh *handler.OrderHa
 	app.Post("/cart", limits.Handler(cartLimit, rateWindow), ph.AddToCart)
 
 	app.Post("/shipping/rates", limits.Handler(shippingLimit, rateWindow), sh.Rates)
+	app.Post("/events", limits.Handler(analyticsLimit, rateWindow), ah.Record)
 	app.Get("/shipping/policy", limits.Handler(pageLimit, rateWindow), sh.GetPolicy)
 
 	// Providers call these; both handlers verify the state with the provider
@@ -78,6 +82,7 @@ func SetupRoutes(app *fiber.App, ph *handler.ProductHandler, oh *handler.OrderHa
 	// admin only
 	admin := app.Group("/admin", middleware.AdminAuth(adminSessions))
 	admin.Get("/stats", oh.GetStats)
+	admin.Get("/analytics", ah.Summary)
 	admin.Get("/shipping", sh.GetSettings)
 	admin.Put("/shipping", sh.UpdateSettings)
 	admin.Get("/orders", oh.GetOrders)

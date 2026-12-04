@@ -15,6 +15,7 @@ import {
   syncCartStock,
   type StockSnapshot,
 } from './cart-rules'
+import { track } from '@/lib/analytics'
 
 export type CartItem = {
   product_id: number
@@ -93,6 +94,13 @@ export function CartProvider({ children }: { children: ReactNode }) {
     )
 
     setItems((current) => addToCart(current, item, qty).items)
+    if (added > 0) {
+      track('add_to_cart', {
+        product_id: item.product_id,
+        qty: added,
+        price: item.price,
+      })
+    }
 
     return { added, inCart: inCart + added, stock }
   }, [])

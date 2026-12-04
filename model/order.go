@@ -248,6 +248,9 @@ type UserOrder struct {
 	// AccessTokenIssued is set only on the create response, so the storefront can
 	// build the redirect without a second request.
 	AccessTokenIssued string `json:"access_token,omitempty"`
+	// AnalyticsSessionID links a paid order to the browser funnel. It is
+	// pseudonymous and never returned by the guest or admin read APIs.
+	AnalyticsSessionID string `json:"-"`
 	// ClientIP is the address that created the order. It backs the unpaid-order
 	// limits and must never be returned by a read API.
 	ClientIP string `json:"-"`
