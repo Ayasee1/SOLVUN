@@ -94,6 +94,8 @@ type OrderHandler struct {
 	// paymentFees supplies the estimated gateway fee schedule snapshotted at
 	// settlement.
 	paymentFees repository.PaymentFeeRepository
+	// analytics receives canonical order/payment/shipment events.
+	analytics repository.AnalyticsRepository
 	// shipmentLocks serialize shipment creation per order. The settlement path,
 	// the admin button, and the background retrier all go through createShipment;
 	// calling the provider twice would create two shipments. Sharded so the map
@@ -148,6 +150,11 @@ func (h *OrderHandler) SetExperimentRepository(experiments repository.Experiment
 // zero, so CM is understated rather than invented.
 func (h *OrderHandler) SetPaymentFeeRepository(fees repository.PaymentFeeRepository) {
 	h.paymentFees = fees
+}
+
+// SetAnalyticsRepository enables canonical server-side events.
+func (h *OrderHandler) SetAnalyticsRepository(analytics repository.AnalyticsRepository) {
+	h.analytics = analytics
 }
 
 // SetShippingWebhookToken requires the given token on the shipping webhook, via
@@ -391,6 +398,14 @@ func (h *OrderHandler) CreateOrder(c *fiber.Ctx) error {
 		_ = h.productRepo.ReleaseStock(requested)
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 			"error": "Failed to save order",
+		})
+	}
+
+	if order.ShippingSubsidy > 0 {
+		h.trackOrderEvent(order, "free_shipping_applied", map[string]any{
+			"subtotal":      subtotal,
+			"shipping_cost": order.ShippingCost,
+			"subsidy":       order.ShippingSubsidy,
 		})
 	}
 
@@ -646,6 +661,12 @@ func (h *OrderHandler) settlePaidOrder(order *model.UserOrder, status *payment.S
 		// The payment is recorded and the order flagged; someone refunds it.
 		return nil
 	}
+
+	h.trackOrderEvent(*claimed, "order_paid", map[string]any{
+		"shipping_cost": claimed.ShippingCost,
+		"subsidy":       claimed.ShippingSubsidy,
+		"payment_fee":   claimed.PaymentFee,
+	})
 
 	if shipment := h.createShipment(*claimed); shipment != nil {
 		claimed.Shipment = shipment
@@ -911,6 +932,7 @@ func (h *OrderHandler) ShippingNotification(c *fiber.Ctx) error {
 	// notify the customer once, when the parcel is delivered
 	if previousStatus != "delivered" && shipment.Status == "delivered" {
 		order.Shipment = &info
+		h.trackOrderEvent(*order, "delivered", map[string]any{"shipment_status": shipment.Status})
 		if err := h.mailer.Send(notification.OrderDeliveredEmail(*order, h.orderPageURL(*order))); err != nil {
 			log.Printf("failed to send delivered email for %s: %v", order.ID, err)
 		}
@@ -1059,6 +1081,7 @@ func (h *OrderHandler) RefundOrder(c *fiber.Ctx) error {
 		return c.JSON(current)
 	}
 
+	h.trackOrderEvent(*updated, "refund", map[string]any{"amount": info.Amount})
 	return c.JSON(updated)
 }
 

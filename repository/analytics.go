@@ -47,6 +47,16 @@ func (r *MemoryAnalyticsRepository) Record(event model.AnalyticsEvent) error {
 	return nil
 }
 
+// Events returns a copy of the stored events. It is used by tests and local
+// development; production reads go through Summary/ShippingEconomics.
+func (r *MemoryAnalyticsRepository) Events() []model.AnalyticsEvent {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	out := make([]model.AnalyticsEvent, len(r.events))
+	copy(out, r.events)
+	return out
+}
+
 func (r *MemoryAnalyticsRepository) Summary(since time.Time) (model.AnalyticsSummary, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -120,10 +130,13 @@ func (r *PostgresAnalyticsRepository) Record(event model.AnalyticsEvent) error {
 
 	_, err = r.pool.Exec(ctx, `
 		INSERT INTO analytics_events
-			(occurred_at, event, session_id, path, properties, idempotency_key)
-		VALUES ($1, $2, $3, $4, $5, NULLIF($6, ''))
+			(occurred_at, event, session_id, path, properties, idempotency_key,
+			 referrer, utm_source, utm_medium, utm_campaign, device, consent_version, source)
+		VALUES ($1, $2, $3, $4, $5, NULLIF($6, ''), $7, $8, $9, $10, $11, $12, $13)
 		ON CONFLICT (idempotency_key) DO NOTHING`,
-		event.OccurredAt, event.Event, event.SessionID, event.Path, properties, event.IdempotencyKey)
+		event.OccurredAt, event.Event, event.SessionID, event.Path, properties, event.IdempotencyKey,
+		event.Referrer, event.UTMSource, event.UTMMedium, event.UTMCampaign,
+		event.Device, event.ConsentVersion, event.Source)
 	return err
 }
 
@@ -156,23 +169,34 @@ func (r *PostgresAnalyticsRepository) Summary(since time.Time) (model.AnalyticsS
 			COALESCE(sum(COALESCE((refund->>'amount')::bigint, 0)) FILTER (WHERE status = 'paid' AND refund IS NOT NULL), 0)::bigint,
 			COALESCE(sum(payment_fee) FILTER (WHERE status = 'paid'), 0)::bigint,
 			count(*) FILTER (WHERE status = 'paid' AND payment_fee > 0),
+			count(*) FILTER (WHERE status IN ('refunded', 'needs_refund') OR refund IS NOT NULL),
 			COALESCE(sum(COALESCE((shipment->>'provider_fee')::bigint, shipping_cost)) FILTER (WHERE status = 'paid'), 0)::bigint
 		FROM orders
 		WHERE created_at >= $1`, since).
 		Scan(&summary.Funnel.Orders, &summary.PaidOrders, &summary.Revenue,
 			&summary.ShippingCost, &summary.Subsidy, &summary.ProviderFee,
 			&summary.FeeDifference, &summary.Refunds, &summary.PaymentFee,
-			&summary.PaymentFeeOrders, &providerCost); err != nil {
+			&summary.PaymentFeeOrders, &summary.RefundedOrders, &providerCost); err != nil {
 		return model.AnalyticsSummary{}, err
 	}
 	summary.Funnel.Paid = summary.PaidOrders
 
 	if err := r.pool.QueryRow(ctx, `
-		SELECT COALESCE(sum(COALESCE((item->>'cost_price')::bigint, 0) * (item->>'qty')::int), 0)::bigint
+		SELECT
+			COALESCE(sum(COALESCE((item->>'cost_price')::bigint, 0) * (item->>'qty')::int), 0)::bigint,
+			COALESCE(sum((item->>'qty')::int), 0)::bigint
 		FROM orders o
 		CROSS JOIN LATERAL jsonb_array_elements(o.items) item
 		WHERE o.status = 'paid' AND o.created_at >= $1`, since).
-		Scan(&summary.COGS); err != nil {
+		Scan(&summary.COGS, &summary.Units); err != nil {
+		return model.AnalyticsSummary{}, err
+	}
+
+	if err := r.pool.QueryRow(ctx, `
+		SELECT count(DISTINCT analytics_session_id)
+		FROM orders
+		WHERE status = 'paid' AND created_at >= $1 AND analytics_session_id <> ''`, since).
+		Scan(&summary.PaidSessions); err != nil {
 		return model.AnalyticsSummary{}, err
 	}
 
@@ -197,8 +221,22 @@ func (r *PostgresAnalyticsRepository) Summary(since time.Time) (model.AnalyticsS
 	if summary.PaidOrders > 0 {
 		summary.AOV = summary.Revenue / summary.PaidOrders
 		summary.CMperOrder = summary.CM / summary.PaidOrders
+		summary.UnitsPerOrder = round1(float64(summary.Units) / float64(summary.PaidOrders))
+	}
+	if summary.Funnel.Views > 0 {
+		summary.ViewToPaidPct = round1(float64(summary.PaidSessions) * 100 / float64(summary.Funnel.Views))
+	}
+	if summary.Funnel.CheckoutStarted > 0 {
+		summary.CheckoutToPaidPct = round1(float64(summary.PaidSessions) * 100 / float64(summary.Funnel.CheckoutStarted))
+	}
+	if summary.Revenue > 0 {
+		summary.SubsidyPct = round1(float64(summary.Subsidy) * 100 / float64(summary.Revenue))
 	}
 	return summary, nil
+}
+
+func round1(value float64) float64 {
+	return float64(int(value*10+0.5)) / 10
 }
 
 // ShippingEconomics groups paid orders by courier and by destination zone. The

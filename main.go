@@ -159,6 +159,7 @@ func main() {
 	orderHandler.SetShippingPolicy(shippingPolicyRepo)
 	orderHandler.SetExperimentRepository(experimentRepo)
 	orderHandler.SetPaymentFeeRepository(paymentFeeRepo)
+	orderHandler.SetAnalyticsRepository(analyticsRepo)
 	if cfg.ShippingProvider == "biteship" && cfg.BiteshipWebhookToken == "" {
 		log.Println("warning: BITESHIP_WEBHOOK_TOKEN is empty; the shipping webhook accepts any caller")
 	}

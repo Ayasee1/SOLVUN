@@ -246,6 +246,17 @@ function Checkout() {
         const sorted = [...res.rates].sort((a, b) => a.price - b.price)
         setRates(sorted)
         setWeightGram(res.weight_gram)
+        const cheapest = sorted[0]
+        track('shipping_rates_shown', {
+          count: sorted.length,
+          zone: zip.slice(0, 2),
+          subtotal,
+          weight_gram: res.weight_gram,
+          cheapest_price: cheapest
+            ? (cheapest.final_price ?? cheapest.price)
+            : 0,
+          free_shipping_available: sorted.some((rate) => rate.free_shipping),
+        })
         setSelected((current) =>
           sorted.some((rate) => key(rate) === current)
             ? current

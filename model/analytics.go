@@ -12,6 +12,17 @@ type AnalyticsEvent struct {
 	Path           string         `json:"path,omitempty"`
 	Properties     map[string]any `json:"properties,omitempty"`
 	IdempotencyKey string         `json:"idempotency_key,omitempty"`
+	// Acquisition context is coarse on purpose: no IP, email, phone, or full
+	// referrer query string is stored here.
+	Referrer       string `json:"referrer,omitempty"`
+	UTMSource      string `json:"utm_source,omitempty"`
+	UTMMedium      string `json:"utm_medium,omitempty"`
+	UTMCampaign    string `json:"utm_campaign,omitempty"`
+	Device         string `json:"device,omitempty"`
+	ConsentVersion string `json:"consent_version,omitempty"`
+	// Source is "client" for browser events and "server" for canonical order,
+	// payment, and shipment events.
+	Source string `json:"source,omitempty"`
 }
 
 // Funnel is the number of unique sessions that reached each behaviour step in
@@ -49,8 +60,16 @@ type AnalyticsSummary struct {
 	PaidLines       int `json:"paid_lines"`
 	PricedLines     int `json:"priced_lines"`
 	COGSCoveragePct int `json:"cogs_coverage_pct"`
-	AOV             int `json:"aov"`
-	CMperOrder      int `json:"cm_per_order"`
+	// Units sold and per paid order, plus conversion from the funnel.
+	Units             int     `json:"units"`
+	UnitsPerOrder     float64 `json:"units_per_order"`
+	PaidSessions      int     `json:"paid_sessions"`
+	ViewToPaidPct     float64 `json:"view_to_paid_pct"`
+	CheckoutToPaidPct float64 `json:"checkout_to_paid_pct"`
+	SubsidyPct        float64 `json:"subsidy_pct"`
+	RefundedOrders    int     `json:"refunded_orders"`
+	AOV               int     `json:"aov"`
+	CMperOrder        int     `json:"cm_per_order"`
 }
 
 // ShippingBreakdown is one row of paid-order shipping economics, grouped by

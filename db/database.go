@@ -175,6 +175,14 @@ CREATE TABLE IF NOT EXISTS analytics_events (
 CREATE INDEX IF NOT EXISTS analytics_events_time_idx ON analytics_events (occurred_at);
 CREATE INDEX IF NOT EXISTS analytics_events_event_idx ON analytics_events (event);
 CREATE INDEX IF NOT EXISTS analytics_events_session_idx ON analytics_events (session_id);
+-- Acquisition context and event provenance. Defaults keep older rows valid.
+ALTER TABLE analytics_events ADD COLUMN IF NOT EXISTS referrer TEXT NOT NULL DEFAULT '';
+ALTER TABLE analytics_events ADD COLUMN IF NOT EXISTS utm_source TEXT NOT NULL DEFAULT '';
+ALTER TABLE analytics_events ADD COLUMN IF NOT EXISTS utm_medium TEXT NOT NULL DEFAULT '';
+ALTER TABLE analytics_events ADD COLUMN IF NOT EXISTS utm_campaign TEXT NOT NULL DEFAULT '';
+ALTER TABLE analytics_events ADD COLUMN IF NOT EXISTS device TEXT NOT NULL DEFAULT '';
+ALTER TABLE analytics_events ADD COLUMN IF NOT EXISTS consent_version TEXT NOT NULL DEFAULT '';
+ALTER TABLE analytics_events ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT 'client';
 
 -- Controlled experiments. Assignment is deterministic by session; exposure is
 -- recorded only when a variant is actually shown/used.
