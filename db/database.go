@@ -120,7 +120,12 @@ ALTER TABLE orders ADD COLUMN IF NOT EXISTS access_token TEXT NOT NULL DEFAULT '
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS shipment_attempts INT NOT NULL DEFAULT 0;
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS shipment_last_attempt_at TIMESTAMPTZ;
 -- client_ip backs the unpaid-order limits; it is internal and never serialised.
+-- Older rows predate the column, so backfill them before enforcing the shape
+-- the Go scanner expects (a non-null string).
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS client_ip TEXT;
+UPDATE orders SET client_ip = '' WHERE client_ip IS NULL;
+ALTER TABLE orders ALTER COLUMN client_ip SET DEFAULT '';
+ALTER TABLE orders ALTER COLUMN client_ip SET NOT NULL;
 
 CREATE INDEX IF NOT EXISTS orders_status_idx ON orders (status);
 

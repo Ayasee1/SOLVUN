@@ -27,7 +27,7 @@ func NewPostgresOrderRepository(pool *pgxpool.Pool) *PostgresOrderRepository {
 	return &PostgresOrderRepository{pool: pool}
 }
 
-const orderColumns = `id, username, email, phone, address, items, total, status, shipping_cost, courier, courier_service, snap_token, payment_url, payment, shipment, refund, access_token, created_at, shipment_attempts, shipment_last_attempt_at, client_ip`
+const orderColumns = `id, username, email, phone, address, items, total, status, shipping_cost, courier, courier_service, snap_token, payment_url, payment, shipment, refund, access_token, created_at, shipment_attempts, shipment_last_attempt_at, COALESCE(client_ip, '') AS client_ip`
 
 func (r *PostgresOrderRepository) Save(order model.UserOrder) error {
 	ctx, cancel := context.WithTimeout(context.Background(), queryTimeout)

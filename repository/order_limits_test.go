@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"golearn/db"
 	"golearn/model"
 )
 
@@ -102,7 +103,7 @@ func TestPostgresCountOrders(t *testing.T) {
 	pool, repo := postgresSettleRepo(t)
 	now := time.Now()
 
-	var nullIP uuid.UUID
+	var emptyIP uuid.UUID
 	for i, fixture := range orderCountFixtures() {
 		order := model.UserOrder{
 			ID:        uuid.New(),
@@ -115,22 +116,66 @@ func TestPostgresCountOrders(t *testing.T) {
 			t.Fatalf("save: %v", err)
 		}
 		if i == 0 {
-			nullIP = order.ID
+			emptyIP = order.ID
 		}
 	}
 
 	checkOrderCounts(t, repo, now)
 
-	// Rows written before the column existed have no address at all; they must
-	// not match any IP filter.
-	if _, err := pool.Exec(context.Background(), `UPDATE orders SET client_ip = NULL WHERE id = $1`, nullIP); err != nil {
-		t.Fatalf("null ip: %v", err)
+	// A cheap order with no address stored must not match any IP filter.
+	if _, err := pool.Exec(context.Background(), `UPDATE orders SET client_ip = '' WHERE id = $1`, emptyIP); err != nil {
+		t.Fatalf("empty ip: %v", err)
 	}
 	counts, err := repo.CountOrders(OrderCountQuery{IP: "1.1.1.1", Statuses: []model.OrderStatus{model.OrderStatusPending}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if counts.ByIP != 0 {
-		t.Errorf("ByIP = %d, want 0 (NULL client_ip must not match)", counts.ByIP)
+		t.Errorf("ByIP = %d, want 0 (empty client_ip must not match)", counts.ByIP)
+	}
+}
+
+// Orders created before the client_ip column existed have NULL there. The
+// scanner expects a string, and the migration must backfill them so the admin
+// list and webhook lookups do not fail.
+func TestPostgresBackfillsLegacyNullClientIP(t *testing.T) {
+	pool, repo := postgresSettleRepo(t)
+	ctx := context.Background()
+
+	if _, err := pool.Exec(ctx, `ALTER TABLE orders ALTER COLUMN client_ip DROP NOT NULL`); err != nil {
+		t.Fatal(err)
+	}
+
+	order := model.UserOrder{
+		ID:        uuid.New(),
+		Status:    model.OrderStatusPaid,
+		CreatedAt: time.Now(),
+	}
+	if err := repo.Save(order); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE orders SET client_ip = NULL WHERE id = $1`, order.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	// Reading a legacy row works even before the backfill because the column
+	// expression coalesces NULL to an empty string.
+	found, err := repo.FindByID(order.ID)
+	if err != nil {
+		t.Fatalf("FindByID with NULL client_ip: %v", err)
+	}
+	if found.ClientIP != "" {
+		t.Errorf("ClientIP = %q, want empty", found.ClientIP)
+	}
+
+	if err := db.Migrate(ctx, pool); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	var clientIP string
+	if err := pool.QueryRow(ctx, `SELECT client_ip FROM orders WHERE id = $1`, order.ID).Scan(&clientIP); err != nil {
+		t.Fatalf("read backfilled client_ip: %v", err)
+	}
+	if clientIP != "" {
+		t.Errorf("backfilled client_ip = %q, want empty", clientIP)
 	}
 }
