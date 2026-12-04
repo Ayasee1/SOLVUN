@@ -74,6 +74,9 @@ func TestPostgresAnalyticsSummary(t *testing.T) {
 		t.Errorf("refunds = %d, want 2000", summary.Refunds)
 	}
 	// 12000 revenue - 1000 COGS - 4000 provider fee - 2000 refund - 300 fee
+	if summary.ProviderCost != 4000 {
+		t.Errorf("provider cost used in CM = %d, want 4000", summary.ProviderCost)
+	}
 	if summary.CM != 4700 {
 		t.Errorf("CM = %d, want 4700", summary.CM)
 	}
@@ -295,6 +298,9 @@ func TestPostgresAnalyticsIgnoresLegacyProviderFee(t *testing.T) {
 		t.Errorf("legacy fee leaked into summary: %+v", summary)
 	}
 	// 20000 revenue - 1000 COGS - 10000 neutral shipping cost.
+	if summary.ProviderCost != 10000 {
+		t.Errorf("provider cost = %d, want the neutral 10000 placeholder", summary.ProviderCost)
+	}
 	if summary.CM != 9000 {
 		t.Errorf("CM = %d, want 9000 (legacy fee must not be subtracted)", summary.CM)
 	}
@@ -352,6 +358,9 @@ func TestPostgresAnalyticsTrustsHistoricShipmentFee(t *testing.T) {
 		t.Errorf("historic shipment fee was not trusted: %+v", summary)
 	}
 	// 20000 revenue - 1000 COGS - 4000 provider fee.
+	if summary.ProviderCost != 4000 {
+		t.Errorf("provider cost = %d, want 4000", summary.ProviderCost)
+	}
 	if summary.CM != 15000 {
 		t.Errorf("CM = %d, want 15000", summary.CM)
 	}

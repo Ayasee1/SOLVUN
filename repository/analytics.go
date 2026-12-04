@@ -244,6 +244,7 @@ func (r *PostgresAnalyticsRepository) Summary(since time.Time) (model.AnalyticsS
 		summary.COGSCoveragePct = 100
 	}
 
+	summary.ProviderCost = providerCost
 	summary.GrossMargin = summary.Revenue - summary.COGS
 	summary.CM = summary.GrossMargin - providerCost - summary.Refunds - summary.PaymentFee
 	if summary.PaidOrders > 0 {

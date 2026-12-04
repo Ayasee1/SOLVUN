@@ -163,23 +163,39 @@ export function Experiments() {
       </Header>
       <Main>
         <div className='space-y-1'>
-          <h1 className='flex items-center gap-2 text-2xl font-bold tracking-tight'>
+          <h1 className='flex items-center gap-2 text-3xl font-medium tracking-tight'>
             <FlaskConical className='size-6' />
             Experiments
           </h1>
-          <p className='text-sm text-muted-foreground'>
-            Assign by session, expose when the variant is shown, and judge the
-            result with CM per visitor. Check the SRM warning before trusting a
-            variant.
+          <p className='max-w-2xl text-sm text-muted-foreground'>
+            Test one shipping rule before it becomes policy. Sessions are split
+            deterministically; the report compares CM per visitor, not raw
+            revenue.
           </p>
         </div>
 
-        <Card className='mt-6'>
+        <div className='mt-6 grid divide-y divide-border/70 overflow-hidden rounded-xl border border-border/70 md:grid-cols-4 md:divide-x md:divide-y-0'>
+          {[
+            ['01', 'Pick a rule', 'Change a threshold or subsidy cap'],
+            ['02', 'Split sessions', 'Server assigns control or treatment'],
+            ['03', 'Read CM per visitor', 'Wait for 30 sessions per arm'],
+            ['04', 'Apply or stop', 'Save the winner or keep control'],
+          ].map(([step, title, body]) => (
+            <div key={step} className='p-5'>
+              <p className='font-mono text-xs text-muted-foreground'>{step}</p>
+              <p className='mt-2 text-sm font-medium'>{title}</p>
+              <p className='mt-1 text-xs text-muted-foreground'>{body}</p>
+            </div>
+          ))}
+        </div>
+
+        <Card className='mt-8'>
           <CardHeader>
-            <CardTitle>New experiment</CardTitle>
+            <CardTitle>New shipping test</CardTitle>
             <CardDescription>
-              Start with a draft, then switch it to running when the code that
-              uses the variant is deployed.
+              The control keeps the current policy. The treatment overrides the
+              threshold in the variant params. A draft must be started before it
+              collects sessions.
             </CardDescription>
           </CardHeader>
           <CardContent className='grid gap-4 sm:grid-cols-2 lg:grid-cols-4'>
@@ -258,7 +274,29 @@ export function Experiments() {
 
         <div className='mt-6 space-y-3'>
           {experiments.length === 0 ? (
-            <p className='text-sm text-muted-foreground'>No experiments yet.</p>
+            <div className='rounded-xl border border-border/70 p-6'>
+              <p className='text-sm font-medium'>No experiment yet</p>
+              <p className='mt-1 max-w-2xl text-sm text-muted-foreground'>
+                Start with the shipping threshold: control keeps the current
+                policy, treatment lowers the minimum. It runs as a draft until
+                you start it.
+              </p>
+              <Button
+                className='mt-4'
+                size='sm'
+                variant='outline'
+                onClick={() => {
+                  setKey('shipping-threshold')
+                  setName('Shipping threshold')
+                  setControlParams('{}')
+                  setTreatmentParams('{\n  "threshold": 75000\n}')
+                  setControl('50')
+                  setTreatment('50')
+                }}
+              >
+                Use suggested test
+              </Button>
+            </div>
           ) : (
             experiments.map((experiment) => (
               <Card key={experiment.key}>
@@ -314,9 +352,17 @@ export function Experiments() {
                 {report.experiment.name} — last {report.days} days
               </CardTitle>
               <CardDescription>
+                {report.cm_inference_ready
+                  ? report.variants.some(
+                      (variant) =>
+                        variant.key !== 'control' && variant.cm_diff_reliable
+                    )
+                    ? 'Treatment differs at 5%; check every guardrail before applying.'
+                    : 'No reliable CM difference at 5%; keep control or run longer.'
+                  : `Collecting data: ${report.min_exposed} of 30 sessions in the smallest arm.`}{' '}
                 Chi-square {report.chi_square.toFixed(2)}
                 {report.srm_suspect
-                  ? ' · SRM SUSPECT: exposure split does not match the weights'
+                  ? ' · SRM suspect: exposure split does not match the weights'
                   : ' · exposure split looks healthy'}
                 <br />
                 Paid-conversion power: baseline {report.baseline_rate_pct}%,
@@ -324,8 +370,8 @@ export function Experiments() {
                 {report.mde_relative_pct}% relative lift; smallest arm has{' '}
                 {report.min_exposed}.{' '}
                 {report.enough_data
-                  ? 'Enough data to read.'
-                  : 'Still collecting data.'}
+                  ? 'Enough conversion data to read.'
+                  : 'Still collecting conversion data.'}
               </CardDescription>
             </CardHeader>
             <CardContent className='grid gap-3 md:grid-cols-2'>

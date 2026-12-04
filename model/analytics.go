@@ -47,7 +47,11 @@ type AnalyticsSummary struct {
 	ProviderFee   int    `json:"provider_fee"`
 	FeeDifference int    `json:"fee_difference"`
 	Subsidy       int    `json:"subsidy"`
-	Refunds       int    `json:"refunds"`
+	// ProviderCost is the shipping cost actually used in CM: the known provider
+	// fee where available, otherwise the customer-paid shipping as a neutral
+	// placeholder. It lets the dashboard reconcile revenue down to CM.
+	ProviderCost int `json:"provider_cost"`
+	Refunds      int `json:"refunds"`
 	// Estimated gateway fees snapshotted at settlement, and how many paid
 	// orders have a non-zero fee. CM subtracts the fee that was recorded.
 	PaymentFee       int `json:"payment_fee"`
