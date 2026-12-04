@@ -389,12 +389,67 @@ export function Experiments() {
                     <span className='text-foreground tabular-nums'>
                       {rupiah.format(variant.cm_per_visitor)}
                     </span>
+                    {report.cm_inference_ready ? (
+                      <>
+                        <span>CM 95% CI</span>
+                        <span className='text-foreground tabular-nums'>
+                          {rupiah.format(variant.cm_ci95_low)} –{' '}
+                          {rupiah.format(variant.cm_ci95_high)}
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <span>CM inference</span>
+                        <span className='text-foreground tabular-nums'>
+                          needs 30 sessions/arm
+                        </span>
+                      </>
+                    )}
                   </div>
                 </div>
               ))}
             </CardContent>
           </Card>
         ) : null}
+
+        {report && report.cm_inference_ready
+          ? report.variants
+              .filter((variant) => variant.key !== 'control')
+              .map((variant) => (
+                <Card key={`diff-${variant.key}`} className='mt-4'>
+                  <CardHeader>
+                    <CardTitle>
+                      {variant.key} vs control: CM per visitor
+                    </CardTitle>
+                    <CardDescription>
+                      Fixed-horizon large-sample 95% CI. This is not a
+                      sequential test; do not treat repeated peeks as
+                      independent.
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent className='flex flex-wrap items-center gap-4 text-sm'>
+                    <span className='font-semibold tabular-nums'>
+                      {rupiah.format(variant.cm_diff)}
+                    </span>
+                    <span className='text-muted-foreground tabular-nums'>
+                      CI {rupiah.format(variant.cm_diff_ci95_low)} –{' '}
+                      {rupiah.format(variant.cm_diff_ci95_high)}
+                    </span>
+                    <span className='text-muted-foreground tabular-nums'>
+                      p ={' '}
+                      {variant.cm_diff_p_value < 0.001
+                        ? '< 0.001'
+                        : variant.cm_diff_p_value.toFixed(3)}
+                    </span>
+                    {variant.cm_diff_reliable ? (
+                      <Badge>significant at 5%</Badge>
+                    ) : (
+                      <Badge variant='outline'>not significant at 5%</Badge>
+                    )}
+                  </CardContent>
+                </Card>
+              ))
+          : null}
       </Main>
     </>
   )

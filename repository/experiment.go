@@ -258,6 +258,133 @@ func (r *MemoryExperimentRepository) Report(key string, since time.Time) (*model
 	return report, nil
 }
 
+type cmStat struct {
+	n     int
+	sum   float64
+	sumsq float64
+}
+
+// applyCMInference computes per-exposed-session CM, then a large-sample 95% CI
+// and a treatment-vs-control difference. It deliberately waits for 30 exposed
+// sessions per arm: below that a normal approximation is too fragile, and the
+// report says "collecting" instead of showing a false-precision interval.
+func (r *PostgresExperimentRepository) applyCMInference(ctx context.Context, key string, since time.Time, report *model.ExperimentReport) error {
+	rows, err := r.pool.Query(ctx, `
+		WITH sessions AS (
+			SELECT session_id, variant FROM experiment_exposures
+			WHERE experiment_key = $1 AND exposed_at >= $2
+			GROUP BY session_id, variant
+		),
+		order_cm AS (
+			SELECT
+				o.analytics_session_id AS session_id,
+				COALESCE(sum(CASE WHEN o.status = 'paid' THEN
+					o.total
+					- COALESCE((
+						SELECT sum(COALESCE((item->>'cost_price')::bigint, 0) * (item->>'qty')::int)
+						FROM jsonb_array_elements(o.items) item
+					), 0)
+					- COALESCE(`+knownProviderFeeSQL+`, o.shipping_cost)
+					- COALESCE((o.refund->>'amount')::bigint, 0)
+					- o.payment_fee
+				END), 0)::bigint AS cm
+			FROM orders o
+			WHERE o.analytics_session_id IN (SELECT session_id FROM sessions)
+			GROUP BY o.analytics_session_id
+		)
+		SELECT
+			s.variant,
+			count(*)::int,
+			COALESCE(sum(c.cm), 0)::bigint,
+			COALESCE(sum(c.cm::double precision * c.cm::double precision), 0)::double precision
+		FROM sessions s
+		LEFT JOIN order_cm c USING (session_id)
+		GROUP BY s.variant`, key, since)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+
+	stats := make(map[string]cmStat, len(report.Variants))
+	for rows.Next() {
+		var variant string
+		var stat cmStat
+		if err := rows.Scan(&variant, &stat.n, &stat.sum, &stat.sumsq); err != nil {
+			return err
+		}
+		stats[variant] = stat
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+
+	means := make(map[string]float64, len(report.Variants))
+	ses := make(map[string]float64, len(report.Variants))
+	minN := -1
+	for i := range report.Variants {
+		row := &report.Variants[i]
+		stat := stats[row.Key]
+		if stat.n > 0 {
+			row.CMperVisitor = int(math.Round(stat.sum / float64(stat.n)))
+		}
+		if stat.n < 2 {
+			continue
+		}
+		mean := stat.sum / float64(stat.n)
+		variance := (stat.sumsq - float64(stat.n)*mean*mean) / float64(stat.n-1)
+		if variance < 0 {
+			variance = 0
+		}
+		means[row.Key] = mean
+		ses[row.Key] = math.Sqrt(variance / float64(stat.n))
+		if minN == -1 || stat.n < minN {
+			minN = stat.n
+		}
+	}
+	report.CMInferenceReady = minN >= 30 && len(report.Variants) > 1
+	if !report.CMInferenceReady {
+		return nil
+	}
+
+	baseline := report.Variants[0].Key
+	for _, variant := range report.Variants {
+		if variant.Key == "control" {
+			baseline = variant.Key
+			break
+		}
+	}
+
+	for i := range report.Variants {
+		row := &report.Variants[i]
+		mean, ok := means[row.Key]
+		if !ok {
+			continue
+		}
+		se := ses[row.Key]
+		row.CMStdErr = se
+		row.CMCI95Low = int(math.Round(mean - 1.96*se))
+		row.CMCI95High = int(math.Round(mean + 1.96*se))
+		if row.Key == baseline {
+			row.CMDiffPValue = 1
+			continue
+		}
+		baseMean := means[baseline]
+		baseSE := ses[baseline]
+		diff := mean - baseMean
+		seDiff := math.Sqrt(se*se + baseSE*baseSE)
+		row.CMDiff = int(math.Round(diff))
+		row.CMDiffCI95Low = int(math.Round(diff - 1.96*seDiff))
+		row.CMDiffCI95High = int(math.Round(diff + 1.96*seDiff))
+		if seDiff > 0 {
+			z := diff / seDiff
+			row.CMDiffPValue = math.Erfc(math.Abs(z) / math.Sqrt2)
+			row.CMDiffSignificant = row.CMDiffPValue < 0.05
+			row.CMDiffReliable = row.CMDiffSignificant
+		}
+	}
+	return nil
+}
+
 // experimentMdeRelativePct is the smallest paid-conversion lift the test is
 // expected to detect. 10% relative is a realistic planning default for a small
 // store; a smaller MDE needs far more traffic than it has.
@@ -548,6 +675,12 @@ func (r *PostgresExperimentRepository) Report(key string, since time.Time) (*mod
 			row.CMperVisitor = row.CM / row.Exposed
 		}
 		report.Variants = append(report.Variants, row)
+	}
+	if err := r.applyCMInference(ctx, key, since, report); err != nil {
+		return nil, err
+	}
+	if err := r.applyCMInference(ctx, key, since, report); err != nil {
+		return nil, err
 	}
 	report.ChiSquare, report.SRMSuspect = srm(experiment.Variants, report.Variants)
 	applyPowerCheck(report)

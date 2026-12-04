@@ -240,3 +240,165 @@ func TestPostgresExperimentPurgeExposures(t *testing.T) {
 		}
 	}
 }
+
+func TestPostgresExperimentCMInference(t *testing.T) {
+	pool, orders := postgresSettleRepo(t)
+	ctx := context.Background()
+	if _, err := pool.Exec(ctx, `TRUNCATE experiment_exposures, experiment_assignments, experiments CASCADE`); err != nil {
+		t.Fatal(err)
+	}
+	repo := NewPostgresExperimentRepository(pool)
+	if _, err := repo.Create(model.Experiment{
+		Key: "cm-inference", Name: "CM inference", Status: "running",
+		Variants: []model.ExperimentVariant{
+			{Key: "control", Weight: 50},
+			{Key: "treatment", Weight: 50},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	now := time.Now()
+	counts := map[string]int{}
+	for i := 0; i < 200 && (counts["control"] < 30 || counts["treatment"] < 30); i++ {
+		session := "inf-session-" + string(rune('a'+i%26)) + "-" + string(rune('a'+i/26))
+		variant, err := repo.Assign("cm-inference", session)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if variant != "control" && variant != "treatment" {
+			continue
+		}
+		if counts[variant] >= 30 {
+			continue
+		}
+		if _, err := repo.Expose("cm-inference", session, "inf-exp-"+session); err != nil {
+			t.Fatal(err)
+		}
+		base := 10000
+		if variant == "treatment" {
+			base = 11000
+		}
+		order := model.UserOrder{
+			ID:                 uuid.New(),
+			Username:           "Inference",
+			Status:             model.OrderStatusPaid,
+			Total:              base + counts[variant]*100,
+			ShippingCost:       1000,
+			Courier:            "jne",
+			CreatedAt:          now,
+			AnalyticsSessionID: session,
+			Address:            model.Address{City: "Bandung", State: "Jawa Barat", ZipCode: "40123"},
+			OrderItem: []model.Item{{
+				ID: 1, NameItem: "A", Price: 1000, Qty: 1, WeightGram: 500, CostPrice: 500,
+			}},
+			Shipment: &model.ShipmentInfo{
+				ProviderID: "provider", ProviderFee: 500, FeeSource: "shipment_fee",
+			},
+		}
+		if err := orders.Save(order); err != nil {
+			t.Fatal(err)
+		}
+		counts[variant]++
+	}
+	if counts["control"] != 30 || counts["treatment"] != 30 {
+		t.Fatalf("sessions = %+v, want 30 each", counts)
+	}
+
+	report, err := repo.Report("cm-inference", now.Add(-time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !report.CMInferenceReady {
+		t.Fatal("inference should be ready with 30 sessions per arm")
+	}
+	var control, treatment model.VariantReport
+	for _, row := range report.Variants {
+		switch row.Key {
+		case "control":
+			control = row
+		case "treatment":
+			treatment = row
+		}
+	}
+	// Control CM/visitor = mean(total) - HPP 500 - provider 500.
+	if control.CMperVisitor != 10450 {
+		t.Errorf("control CM/visitor = %d, want 10450", control.CMperVisitor)
+	}
+	if treatment.CMperVisitor != 11450 {
+		t.Errorf("treatment CM/visitor = %d, want 11450", treatment.CMperVisitor)
+	}
+	if treatment.CMDiff != 1000 {
+		t.Errorf("diff = %d, want 1000", treatment.CMDiff)
+	}
+	if treatment.CMDiffCI95Low >= treatment.CMDiff || treatment.CMDiffCI95High <= treatment.CMDiff {
+		t.Errorf("CI %d..%d does not bracket the diff", treatment.CMDiffCI95Low, treatment.CMDiffCI95High)
+	}
+	if treatment.CMDiffPValue >= 0.01 || !treatment.CMDiffReliable {
+		t.Errorf("p = %.5f reliable=%v, want <0.01 and reliable", treatment.CMDiffPValue, treatment.CMDiffReliable)
+	}
+	if control.CMCI95Low >= control.CMperVisitor || control.CMCI95High <= control.CMperVisitor {
+		t.Errorf("control CI %d..%d does not bracket %d", control.CMCI95Low, control.CMCI95High, control.CMperVisitor)
+	}
+}
+
+func TestPostgresExperimentCMInferenceWaitsForSample(t *testing.T) {
+	pool, orders := postgresSettleRepo(t)
+	ctx := context.Background()
+	if _, err := pool.Exec(ctx, `TRUNCATE experiment_exposures, experiment_assignments, experiments CASCADE`); err != nil {
+		t.Fatal(err)
+	}
+	repo := NewPostgresExperimentRepository(pool)
+	if _, err := repo.Create(model.Experiment{
+		Key: "small-sample", Name: "Small sample", Status: "running",
+		Variants: []model.ExperimentVariant{
+			{Key: "control", Weight: 50},
+			{Key: "treatment", Weight: 50},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	counts := map[string]int{}
+	for i := 0; i < 200 && (counts["control"] < 5 || counts["treatment"] < 5); i++ {
+		session := "small-session-" + string(rune('a'+i%26)) + "-" + string(rune('a'+i/26))
+		variant, err := repo.Assign("small-sample", session)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if variant != "control" && variant != "treatment" {
+			continue
+		}
+		if counts[variant] >= 5 {
+			continue
+		}
+		if _, err := repo.Expose("small-sample", session, "small-exp-"+session); err != nil {
+			t.Fatal(err)
+		}
+		order := model.UserOrder{
+			ID: uuid.New(), Username: "Small", Status: model.OrderStatusPaid,
+			Total: 10000, ShippingCost: 1000, Courier: "jne", CreatedAt: now,
+			AnalyticsSessionID: session,
+			Address:            model.Address{City: "Bandung", State: "Jawa Barat", ZipCode: "40123"},
+			OrderItem:          []model.Item{{ID: 1, NameItem: "A", Price: 1000, Qty: 1, WeightGram: 500, CostPrice: 500}},
+			Shipment:           &model.ShipmentInfo{ProviderID: "provider", ProviderFee: 0, FeeSource: "shipment_fee"},
+		}
+		if err := orders.Save(order); err != nil {
+			t.Fatal(err)
+		}
+		counts[variant]++
+	}
+
+	report, err := repo.Report("small-sample", now.Add(-time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.CMInferenceReady {
+		t.Error("inference must wait for at least 30 sessions per arm")
+	}
+	for _, row := range report.Variants {
+		if row.CMCI95Low != 0 || row.CMCI95High != 0 {
+			t.Errorf("CI leaked with a small sample: %+v", row)
+		}
+	}
+}

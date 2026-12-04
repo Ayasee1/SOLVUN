@@ -36,6 +36,15 @@ export type VariantReport = {
   cm: number
   aov: number
   cm_per_visitor: number
+  cm_stderr: number
+  cm_ci95_low: number
+  cm_ci95_high: number
+  cm_diff: number
+  cm_diff_ci95_low: number
+  cm_diff_ci95_high: number
+  cm_diff_p_value: number
+  cm_diff_significant: boolean
+  cm_diff_reliable: boolean
 }
 
 export type ExperimentReport = {
@@ -49,6 +58,7 @@ export type ExperimentReport = {
   required_per_variant: number
   min_exposed: number
   enough_data: boolean
+  cm_inference_ready: boolean
 }
 
 export function fetchExperiments() {

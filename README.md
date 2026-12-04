@@ -524,7 +524,12 @@ The dashboard's **Experiments** page creates server-side A/B/n tests:
 - a sample-size guard shows the paid-conversion baseline, the exposures needed
   per variant for a 10% relative lift (alpha 0.05, power 0.80), and whether the
   smallest arm has enough data. It is a minimum-viable check, not a
-  significance test on CM per visitor.
+  significance test on CM per visitor;
+- after 30 exposed sessions per arm, a fixed-horizon large-sample 95% CI for CM
+  per session and for treatment minus control, with a two-sided normal p-value.
+  The report says “collecting” below that threshold. This is **not** a sequential
+  test: repeated daily peeks still need an alpha-spending design, and CUPED is
+  deferred until there is a defensible pre-period covariate.
 
 The storefront calls `POST /experiments/assign` with its session id and the
 experiment keys, then `POST /experiments/exposure` once the variant is applied.
