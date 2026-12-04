@@ -103,3 +103,61 @@ func TestAnalyticsShippingEconomics(t *testing.T) {
 		t.Errorf("empty breakdown must be an array, got %+v", payload)
 	}
 }
+
+func TestAnalyticsStoresAcquisitionContextAndRejectsServerEvents(t *testing.T) {
+	app, repo := analyticsApp()
+	body := map[string]any{
+		"events": []map[string]any{{
+			"event":           "product_view",
+			"session_id":      "session-acq-1234",
+			"path":            "/product/101",
+			"referrer":        "https://example.com/blog/post",
+			"utm_source":      "newsletter",
+			"utm_medium":      "email",
+			"utm_campaign":    "launch",
+			"device":          "mobile",
+			"consent_version": "v1",
+		}},
+	}
+	raw, _ := json.Marshal(body)
+	req, _ := http.NewRequest(http.MethodPost, "/events", bytes.NewReader(raw))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := app.Test(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != fiber.StatusNoContent {
+		t.Fatalf("status = %d, want 204", resp.StatusCode)
+	}
+
+	events := repo.Events()
+	if len(events) != 1 {
+		t.Fatalf("events = %d, want 1", len(events))
+	}
+	event := events[0]
+	if event.Referrer != "https://example.com/blog/post" ||
+		event.UTMSource != "newsletter" || event.UTMMedium != "email" ||
+		event.UTMCampaign != "launch" || event.Device != "mobile" ||
+		event.ConsentVersion != "v1" {
+		t.Errorf("acquisition context = %+v", event)
+	}
+	if event.Source != "client" {
+		t.Errorf("source = %q, want client", event.Source)
+	}
+
+	// Canonical order events are server-only.
+	raw, _ = json.Marshal(map[string]any{
+		"events": []map[string]any{{
+			"event": "order_paid", "session_id": "session-acq-1234",
+		}},
+	})
+	req, _ = http.NewRequest(http.MethodPost, "/events", bytes.NewReader(raw))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err = app.Test(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != fiber.StatusBadRequest {
+		t.Fatalf("server event status = %d, want 400", resp.StatusCode)
+	}
+}

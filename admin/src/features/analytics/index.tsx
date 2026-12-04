@@ -177,6 +177,12 @@ export function Analytics() {
               <Stat
                 label='Orders / paid'
                 value={`${data.funnel.orders} / ${data.funnel.paid}`}
+                hint={`${data.paid_sessions} paid sessions`}
+              />
+              <Stat label='View → paid' value={`${data.view_to_paid_pct}%`} />
+              <Stat
+                label='Checkout → paid'
+                value={`${data.checkout_to_paid_pct}%`}
               />
             </div>
 
@@ -189,6 +195,11 @@ export function Analytics() {
                 value={rupiah.format(data.cm)}
                 hint={`${rupiah.format(data.cm_per_order)} per paid order`}
               />
+              <Stat
+                label='Units sold'
+                value={data.units}
+                hint={`${data.units_per_order} per paid order`}
+              />
             </div>
 
             <div className='grid gap-4 sm:grid-cols-2 xl:grid-cols-4'>
@@ -199,6 +210,7 @@ export function Analytics() {
               <Stat
                 label='Shipping subsidy'
                 value={rupiah.format(data.subsidy)}
+                hint={`${data.subsidy_pct}% of revenue`}
               />
               <Stat
                 label='Provider fee recorded'
@@ -208,7 +220,11 @@ export function Analytics() {
                 label='Provider fee difference'
                 value={rupiah.format(data.fee_difference)}
               />
-              <Stat label='Refunds' value={rupiah.format(data.refunds)} />
+              <Stat
+                label='Refunds'
+                value={rupiah.format(data.refunds)}
+                hint={`${data.refunded_orders} refunded orders`}
+              />
               <Stat
                 label='Payment gateway fee'
                 value={rupiah.format(data.payment_fee)}

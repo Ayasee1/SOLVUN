@@ -18,12 +18,20 @@ const (
 	maxAnalyticsProps = 4 << 10
 )
 
-var analyticsEvents = map[string]struct{}{
-	"product_view":      {},
-	"add_to_cart":       {},
-	"checkout_started":  {},
-	"shipping_selected": {},
-	"order_created":     {},
+// clientEvents are the only events the public endpoint accepts. Canonical
+// order/payment/shipment events are written server-side, so a browser cannot
+// fake a paid order or a refund.
+var clientEvents = map[string]struct{}{
+	"product_view":         {},
+	"add_to_cart":          {},
+	"checkout_started":     {},
+	"shipping_rates_shown": {},
+	"shipping_selected":    {},
+	"order_created":        {},
+}
+
+var analyticsDevices = map[string]struct{}{
+	"mobile": {}, "tablet": {}, "desktop": {}, "": {},
 }
 
 type AnalyticsHandler struct {
@@ -40,6 +48,12 @@ type analyticsEventRequest struct {
 	Path           string         `json:"path"`
 	Properties     map[string]any `json:"properties"`
 	IdempotencyKey string         `json:"idempotency_key"`
+	Referrer       string         `json:"referrer"`
+	UTMSource      string         `json:"utm_source"`
+	UTMMedium      string         `json:"utm_medium"`
+	UTMCampaign    string         `json:"utm_campaign"`
+	Device         string         `json:"device"`
+	ConsentVersion string         `json:"consent_version"`
 }
 
 // Record accepts a small batch of browser events. A missing table or database
@@ -56,7 +70,7 @@ func (h *AnalyticsHandler) Record(c *fiber.Ctx) error {
 	}
 
 	for _, item := range payload.Events {
-		if _, ok := analyticsEvents[item.Event]; !ok {
+		if _, ok := clientEvents[item.Event]; !ok {
 			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
 				"error": "Unknown event",
 			})
@@ -83,6 +97,10 @@ func (h *AnalyticsHandler) Record(c *fiber.Ctx) error {
 				"error": "Invalid idempotency key",
 			})
 		}
+		item.Device = strings.ToLower(strings.TrimSpace(item.Device))
+		if _, ok := analyticsDevices[item.Device]; !ok {
+			item.Device = ""
+		}
 
 		if err := h.repo.Record(model.AnalyticsEvent{
 			OccurredAt:     time.Now().UTC(),
@@ -91,6 +109,13 @@ func (h *AnalyticsHandler) Record(c *fiber.Ctx) error {
 			Path:           item.Path,
 			Properties:     item.Properties,
 			IdempotencyKey: item.IdempotencyKey,
+			Referrer:       truncate(item.Referrer, 500),
+			UTMSource:      truncate(item.UTMSource, 100),
+			UTMMedium:      truncate(item.UTMMedium, 100),
+			UTMCampaign:    truncate(item.UTMCampaign, 100),
+			Device:         item.Device,
+			ConsentVersion: truncate(item.ConsentVersion, 20),
+			Source:         "client",
 		}); err != nil {
 			log.Printf("failed to record analytics event %s: %v", item.Event, err)
 			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
@@ -100,6 +125,14 @@ func (h *AnalyticsHandler) Record(c *fiber.Ctx) error {
 	}
 
 	return c.SendStatus(fiber.StatusNoContent)
+}
+
+func truncate(value string, limit int) string {
+	value = strings.TrimSpace(value)
+	if len(value) > limit {
+		return value[:limit]
+	}
+	return value
 }
 
 // Summary is the admin Insights endpoint. The window is in days and is capped

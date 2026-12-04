@@ -26,6 +26,13 @@ export type AnalyticsSummary = {
   paid_lines: number
   priced_lines: number
   cogs_coverage_pct: number
+  units: number
+  units_per_order: number
+  paid_sessions: number
+  view_to_paid_pct: number
+  checkout_to_paid_pct: number
+  subsidy_pct: number
+  refunded_orders: number
 }
 
 export type ShippingBreakdown = {

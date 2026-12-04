@@ -18,15 +18,16 @@ func TestPostgresAnalyticsSummary(t *testing.T) {
 	}
 
 	order := model.UserOrder{
-		ID:              uuid.New(),
-		Username:        "Analytics",
-		Status:          model.OrderStatusPaid,
-		Total:           12000,
-		ShippingCost:    10000,
-		ShippingSubsidy: 5000,
-		CreatedAt:       time.Now(),
-		Courier:         "jne",
-		Address:         model.Address{City: "Bandung", State: "Jawa Barat", ZipCode: "40123"},
+		ID:                 uuid.New(),
+		Username:           "Analytics",
+		Status:             model.OrderStatusPaid,
+		Total:              12000,
+		ShippingCost:       10000,
+		ShippingSubsidy:    5000,
+		CreatedAt:          time.Now(),
+		Courier:            "jne",
+		AnalyticsSessionID: "session-aaa",
+		Address:            model.Address{City: "Bandung", State: "Jawa Barat", ZipCode: "40123"},
 		OrderItem: []model.Item{
 			{ID: 1, NameItem: "A", Price: 1000, Qty: 2, TotalPrice: 2000, CostPrice: 500},
 			// A second paid line without HPP lowers coverage without changing COGS.
@@ -84,6 +85,23 @@ func TestPostgresAnalyticsSummary(t *testing.T) {
 	if summary.PaidLines != 2 || summary.PricedLines != 1 || summary.COGSCoveragePct != 50 {
 		t.Errorf("COGS coverage = %d/%d (%d%%), want 1/2 (50%%)",
 			summary.PricedLines, summary.PaidLines, summary.COGSCoveragePct)
+	}
+	if summary.Units != 3 || summary.UnitsPerOrder != 3 {
+		t.Errorf("units = %d (%.1f/order), want 3 (3/order)", summary.Units, summary.UnitsPerOrder)
+	}
+	if summary.PaidSessions != 1 {
+		t.Errorf("paid sessions = %d, want 1", summary.PaidSessions)
+	}
+	if summary.ViewToPaidPct != 100 || summary.CheckoutToPaidPct != 100 {
+		t.Errorf("conversion = %.1f%% / %.1f%%, want 100/100",
+			summary.ViewToPaidPct, summary.CheckoutToPaidPct)
+	}
+	// 5000 subsidy on 12000 revenue.
+	if summary.SubsidyPct != 41.7 {
+		t.Errorf("subsidy pct = %.1f, want 41.7", summary.SubsidyPct)
+	}
+	if summary.RefundedOrders != 1 {
+		t.Errorf("refunded orders = %d, want 1", summary.RefundedOrders)
 	}
 
 	economics, err := analytics.ShippingEconomics(now.Add(-time.Hour))

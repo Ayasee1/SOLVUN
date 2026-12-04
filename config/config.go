@@ -117,7 +117,7 @@ func Load() Config {
 		TrustProxy:             getEnvBool("TRUST_PROXY", false),
 		RateLimitEnabled:       getEnvBool("RATE_LIMIT_ENABLED", true),
 
-		AnalyticsRetentionDays: getEnvInt("ANALYTICS_RETENTION_DAYS", 180),
+		AnalyticsRetentionDays: getEnvInt("ANALYTICS_RETENTION_DAYS", 365),
 
 		OpsEmail:              strings.TrimSpace(os.Getenv("OPS_EMAIL")),
 		OpsAlertIntervalHours: getEnvInt("OPS_ALERT_INTERVAL_HOURS", 24),

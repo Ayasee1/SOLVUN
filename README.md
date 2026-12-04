@@ -418,12 +418,21 @@ The dashboard's **Insights** page shows the last 30 days:
   (first two postal-code digits): paid orders, charged shipping, subsidy,
   provider fee, net shipping, and how many orders have a recorded fee;
 - estimated payment-gateway fees and how many paid orders actually have one, so
-  an unconfigured method cannot silently disappear from CM.
+  an unconfigured method cannot silently disappear from CM;
+- units sold and units per paid order, paid sessions, view → paid and checkout →
+  paid conversion, subsidy as a share of revenue, and refunded orders.
 
 Browser events are pseudonymous (`session_id` from `sessionStorage`), batched
 through `POST /events`, and deduplicated by `idempotency_key`. Names, emails,
 phones, and IP addresses are not sent to the analytics table. Money always comes
 from the orders table; event properties are never trusted for totals.
+
+Each event may carry first-touch acquisition context: a referrer stripped of its
+query string, `utm_source`/`utm_medium`/`utm_campaign`, a coarse
+`mobile`/`tablet`/`desktop` device, and an optional `consent_version`. The public
+endpoint only accepts browser events; `order_paid`, `free_shipping_applied`,
+`refund`, and `delivered` are written by the server with an idempotency key per
+order, so a browser cannot fake a paid order.
 
 CM is after the fees that were recorded, but gateway fees are an estimate. If a
 provider fee is missing, CM uses the shipping the customer paid as that order's
@@ -439,7 +448,7 @@ changing the schedule never rewrites history. A method left at zero has no fee
 estimate; the Insights hint `N of M paid orders have a fee` shows the coverage,
 so a missing rule is visible instead of quietly inflating CM.
 
-`ANALYTICS_RETENTION_DAYS` (default 180) deletes older `analytics_events` and
+`ANALYTICS_RETENTION_DAYS` (default 365) deletes older `analytics_events` and
 `experiment_exposures` once a day. Orders are business records and are never
 deleted by retention. The insights window caps at 90 days, so the default keeps
 every report reproducible.
@@ -552,7 +561,7 @@ All variables are documented in `.env.example`. The most important ones:
 | `TRUST_PROXY` | read client IP from `X-Forwarded-For` (nginx on host) |
 | `RATE_LIMIT_ENABLED` | per-client limits on public endpoints (default `true`) |
 | `MEDIA_DIR` | where uploaded product images live (served at `/media`); empty disables uploads |
-| `ANALYTICS_RETENTION_DAYS` | delete behaviour events and exposures older than this (default 180; 0 keeps them) |
+| `ANALYTICS_RETENTION_DAYS` | delete behaviour events and exposures older than this (default 365; 0 keeps them) |
 | `OPS_EMAIL` | recipient for the refund/shipment digest; empty disables it |
 | `OPS_ALERT_INTERVAL_HOURS` | digest interval (default 24) |
 | `OPS_ALERT_GRACE_MINUTES` | ignore paid orders younger than this (default 10) |
