@@ -81,6 +81,9 @@ type Config struct {
 	ShipmentRetryEnabled         bool
 	ShipmentRetryMaxAttempts     int
 	ShipmentRetryIntervalMinutes int
+	// AnalyticsRetentionDays deletes behaviour events and experiment exposures
+	// older than this. 0 keeps them forever. Orders are never deleted here.
+	AnalyticsRetentionDays int
 	// MediaDir stores uploaded product images. It is served at /media and left
 	// empty to disable uploads.
 	MediaDir string
@@ -113,6 +116,8 @@ func Load() Config {
 		AdminCookieSecure:      getEnvBool("ADMIN_COOKIE_SECURE", true),
 		TrustProxy:             getEnvBool("TRUST_PROXY", false),
 		RateLimitEnabled:       getEnvBool("RATE_LIMIT_ENABLED", true),
+
+		AnalyticsRetentionDays: getEnvInt("ANALYTICS_RETENTION_DAYS", 180),
 
 		OpsEmail:              strings.TrimSpace(os.Getenv("OPS_EMAIL")),
 		OpsAlertIntervalHours: getEnvInt("OPS_ALERT_INTERVAL_HOURS", 24),

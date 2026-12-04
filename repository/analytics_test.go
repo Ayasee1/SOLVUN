@@ -25,9 +25,13 @@ func TestPostgresAnalyticsSummary(t *testing.T) {
 		ShippingCost:    10000,
 		ShippingSubsidy: 5000,
 		CreatedAt:       time.Now(),
-		OrderItem: []model.Item{{
-			ID: 1, NameItem: "A", Price: 1000, Qty: 2, TotalPrice: 2000, CostPrice: 500,
-		}},
+		Courier:         "jne",
+		Address:         model.Address{City: "Bandung", State: "Jawa Barat", ZipCode: "40123"},
+		OrderItem: []model.Item{
+			{ID: 1, NameItem: "A", Price: 1000, Qty: 2, TotalPrice: 2000, CostPrice: 500},
+			// A second paid line without HPP lowers coverage without changing COGS.
+			{ID: 2, NameItem: "B", Price: 0, Qty: 1, TotalPrice: 0, CostPrice: 0},
+		},
 		Shipment: &model.ShipmentInfo{ProviderID: "provider-1", ProviderFee: 4000, FeeDifference: -6000},
 		Refund:   &model.RefundInfo{Key: "refund-1", Amount: 2000, RefundedAt: time.Now()},
 	}
@@ -72,5 +76,67 @@ func TestPostgresAnalyticsSummary(t *testing.T) {
 	}
 	if summary.AOV != 12000 || summary.CMperOrder != 5000 {
 		t.Errorf("AOV/CM per order = %d/%d", summary.AOV, summary.CMperOrder)
+	}
+	if summary.PaidLines != 2 || summary.PricedLines != 1 || summary.COGSCoveragePct != 50 {
+		t.Errorf("COGS coverage = %d/%d (%d%%), want 1/2 (50%%)",
+			summary.PricedLines, summary.PaidLines, summary.COGSCoveragePct)
+	}
+
+	economics, err := analytics.ShippingEconomics(now.Add(-time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(economics.ByCourier) != 1 || len(economics.ByZone) != 1 {
+		t.Fatalf("breakdown rows = %d/%d", len(economics.ByCourier), len(economics.ByZone))
+	}
+	courier := economics.ByCourier[0]
+	if courier.Key != "jne" || courier.Paid != 1 || courier.Orders != 1 {
+		t.Errorf("courier row = %+v", courier)
+	}
+	if courier.ShippingCharged != 10000 || courier.Subsidy != 5000 ||
+		courier.ProviderFee != 4000 || courier.FeeOrders != 1 ||
+		courier.FeeDifference != -6000 || courier.RefundAmount != 2000 ||
+		courier.NetShipping != 6000 {
+		t.Errorf("courier economics = %+v", courier)
+	}
+	if zone := economics.ByZone[0]; zone.Key != "40" || zone.Paid != 1 {
+		t.Errorf("zone row = %+v", zone)
+	}
+	if shippingData := economics.Days; shippingData != 0 {
+		t.Errorf("days set by repository = %d, want handler to set it", shippingData)
+	}
+}
+
+func TestPostgresAnalyticsPurgeBefore(t *testing.T) {
+	pool, _ := postgresSettleRepo(t)
+	ctx := context.Background()
+	if _, err := pool.Exec(ctx, `TRUNCATE analytics_events`); err != nil {
+		t.Fatal(err)
+	}
+
+	analytics := NewPostgresAnalyticsRepository(pool)
+	now := time.Now().UTC()
+	for _, event := range []model.AnalyticsEvent{
+		{OccurredAt: now.Add(-48 * time.Hour), Event: "product_view", SessionID: "old-session"},
+		{OccurredAt: now, Event: "product_view", SessionID: "new-session"},
+	} {
+		if err := analytics.Record(event); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	removed, err := analytics.PurgeBefore(now.Add(-24 * time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if removed != 1 {
+		t.Fatalf("removed = %d, want 1", removed)
+	}
+	summary, err := analytics.Summary(now.Add(-72 * time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if summary.Funnel.Views != 1 {
+		t.Errorf("views after purge = %d, want 1", summary.Funnel.Views)
 	}
 }

@@ -39,6 +39,36 @@ type AnalyticsSummary struct {
 	Refunds       int    `json:"refunds"`
 	GrossMargin   int    `json:"gross_margin"`
 	CM            int    `json:"cm"`
-	AOV           int    `json:"aov"`
-	CMperOrder    int    `json:"cm_per_order"`
+	// Paid line items and how many of them have a cost price. CM is only
+	// trustworthy when every paid line is priced; the admin shows a warning
+	// otherwise.
+	PaidLines       int `json:"paid_lines"`
+	PricedLines     int `json:"priced_lines"`
+	COGSCoveragePct int `json:"cogs_coverage_pct"`
+	AOV             int `json:"aov"`
+	CMperOrder      int `json:"cm_per_order"`
+}
+
+// ShippingBreakdown is one row of paid-order shipping economics, grouped by
+// courier or destination zone. NetShipping is what the customer paid minus the
+// provider cost, so a negative value means the store lost money on delivery.
+type ShippingBreakdown struct {
+	Key             string `json:"key"`
+	Orders          int    `json:"orders"`
+	Paid            int    `json:"paid"`
+	ShippingCharged int    `json:"shipping_charged"`
+	Subsidy         int    `json:"subsidy"`
+	ProviderFee     int    `json:"provider_fee"`
+	FeeOrders       int    `json:"fee_orders"`
+	FeeDifference   int    `json:"fee_difference"`
+	RefundAmount    int    `json:"refund_amount"`
+	NetShipping     int    `json:"net_shipping"`
+}
+
+// ShippingEconomics is the admin read model for deciding which couriers and
+// zones are actually profitable.
+type ShippingEconomics struct {
+	Days      int                 `json:"days"`
+	ByCourier []ShippingBreakdown `json:"by_courier"`
+	ByZone    []ShippingBreakdown `json:"by_zone"`
 }

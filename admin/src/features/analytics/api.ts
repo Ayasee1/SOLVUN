@@ -21,8 +21,34 @@ export type AnalyticsSummary = {
   cm: number
   aov: number
   cm_per_order: number
+  paid_lines: number
+  priced_lines: number
+  cogs_coverage_pct: number
+}
+
+export type ShippingBreakdown = {
+  key: string
+  orders: number
+  paid: number
+  shipping_charged: number
+  subsidy: number
+  provider_fee: number
+  fee_orders: number
+  fee_difference: number
+  refund_amount: number
+  net_shipping: number
+}
+
+export type ShippingEconomics = {
+  days: number
+  by_courier: ShippingBreakdown[]
+  by_zone: ShippingBreakdown[]
 }
 
 export function fetchAnalytics(days = 30) {
   return api.get<AnalyticsSummary>(`/admin/analytics?days=${days}`)
+}
+
+export function fetchShippingEconomics(days = 90) {
+  return api.get<ShippingEconomics>(`/admin/analytics/shipping?days=${days}`)
 }

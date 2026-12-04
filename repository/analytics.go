@@ -17,6 +17,10 @@ import (
 type AnalyticsRepository interface {
 	Record(event model.AnalyticsEvent) error
 	Summary(since time.Time) (model.AnalyticsSummary, error)
+	ShippingEconomics(since time.Time) (model.ShippingEconomics, error)
+	// PurgeBefore deletes events older than cutoff and reports how many rows
+	// were removed. The retention window is configuration, not user input.
+	PurgeBefore(cutoff time.Time) (int64, error)
 }
 
 type MemoryAnalyticsRepository struct {
@@ -67,6 +71,31 @@ func (r *MemoryAnalyticsRepository) Summary(since time.Time) (model.AnalyticsSum
 			CheckoutStarted: len(sessions["checkout_started"]),
 		},
 	}, nil
+}
+
+func (r *MemoryAnalyticsRepository) ShippingEconomics(time.Time) (model.ShippingEconomics, error) {
+	// The memory repository is for development/tests and has no orders.
+	return model.ShippingEconomics{
+		ByCourier: []model.ShippingBreakdown{},
+		ByZone:    []model.ShippingBreakdown{},
+	}, nil
+}
+
+func (r *MemoryAnalyticsRepository) PurgeBefore(cutoff time.Time) (int64, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	kept := r.events[:0]
+	var removed int64
+	for _, event := range r.events {
+		if event.OccurredAt.Before(cutoff) {
+			removed++
+			continue
+		}
+		kept = append(kept, event)
+	}
+	r.events = kept
+	return removed, nil
 }
 
 type PostgresAnalyticsRepository struct {
@@ -144,6 +173,22 @@ func (r *PostgresAnalyticsRepository) Summary(since time.Time) (model.AnalyticsS
 		return model.AnalyticsSummary{}, err
 	}
 
+	if err := r.pool.QueryRow(ctx, `
+		SELECT
+			count(*),
+			count(*) FILTER (WHERE COALESCE((item->>'cost_price')::bigint, 0) > 0)
+		FROM orders o
+		CROSS JOIN LATERAL jsonb_array_elements(o.items) item
+		WHERE o.status = 'paid' AND o.created_at >= $1`, since).
+		Scan(&summary.PaidLines, &summary.PricedLines); err != nil {
+		return model.AnalyticsSummary{}, err
+	}
+	if summary.PaidLines > 0 {
+		summary.COGSCoveragePct = summary.PricedLines * 100 / summary.PaidLines
+	} else {
+		summary.COGSCoveragePct = 100
+	}
+
 	summary.GrossMargin = summary.Revenue - summary.COGS
 	summary.CM = summary.GrossMargin - providerCost - summary.Refunds
 	if summary.PaidOrders > 0 {
@@ -151,4 +196,70 @@ func (r *PostgresAnalyticsRepository) Summary(since time.Time) (model.AnalyticsS
 		summary.CMperOrder = summary.CM / summary.PaidOrders
 	}
 	return summary, nil
+}
+
+// ShippingEconomics groups paid orders by courier and by destination zone. The
+// zone is the first two digits of the postal code, which is coarse enough to be
+// useful without exposing a street address. Provider cost falls back to what the
+// customer paid when Biteship has not reported a fee yet, so NetShipping is
+// neutral rather than optimistic.
+func (r *PostgresAnalyticsRepository) ShippingEconomics(since time.Time) (model.ShippingEconomics, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), queryTimeout)
+	defer cancel()
+
+	byCourier, err := r.shippingBreakdown(ctx, since, `LOWER(COALESCE(NULLIF(courier, ''), 'unknown'))`)
+	if err != nil {
+		return model.ShippingEconomics{}, err
+	}
+	byZone, err := r.shippingBreakdown(ctx, since, `COALESCE(NULLIF(LEFT(COALESCE(address->>'zip_code', ''), 2), ''), 'unknown')`)
+	if err != nil {
+		return model.ShippingEconomics{}, err
+	}
+	return model.ShippingEconomics{ByCourier: byCourier, ByZone: byZone}, nil
+}
+
+func (r *PostgresAnalyticsRepository) shippingBreakdown(ctx context.Context, since time.Time, groupExpr string) ([]model.ShippingBreakdown, error) {
+	// groupExpr is a package constant, never user input.
+	rows, err := r.pool.Query(ctx, `
+		SELECT
+			`+groupExpr+` AS key,
+			count(*),
+			count(*) FILTER (WHERE status = 'paid'),
+			COALESCE(sum(shipping_cost) FILTER (WHERE status = 'paid'), 0)::bigint,
+			COALESCE(sum(shipping_subsidy) FILTER (WHERE status = 'paid'), 0)::bigint,
+			COALESCE(sum(COALESCE((shipment->>'provider_fee')::bigint, 0)) FILTER (WHERE status = 'paid'), 0)::bigint,
+			count(*) FILTER (WHERE status = 'paid' AND shipment->>'provider_fee' IS NOT NULL),
+			COALESCE(sum(COALESCE((shipment->>'fee_difference')::bigint, 0)) FILTER (WHERE status = 'paid'), 0)::bigint,
+			COALESCE(sum(COALESCE((refund->>'amount')::bigint, 0)) FILTER (WHERE status = 'paid' AND refund IS NOT NULL), 0)::bigint,
+			COALESCE(sum(shipping_cost - COALESCE((shipment->>'provider_fee')::bigint, shipping_cost)) FILTER (WHERE status = 'paid'), 0)::bigint
+		FROM orders
+		WHERE created_at >= $1
+		GROUP BY 1
+		ORDER BY 10 ASC, 3 DESC`, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]model.ShippingBreakdown, 0)
+	for rows.Next() {
+		var row model.ShippingBreakdown
+		if err := rows.Scan(&row.Key, &row.Orders, &row.Paid, &row.ShippingCharged,
+			&row.Subsidy, &row.ProviderFee, &row.FeeOrders, &row.FeeDifference,
+			&row.RefundAmount, &row.NetShipping); err != nil {
+			return nil, err
+		}
+		out = append(out, row)
+	}
+	return out, rows.Err()
+}
+
+func (r *PostgresAnalyticsRepository) PurgeBefore(cutoff time.Time) (int64, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), queryTimeout)
+	defer cancel()
+	tag, err := r.pool.Exec(ctx, `DELETE FROM analytics_events WHERE occurred_at < $1`, cutoff)
+	if err != nil {
+		return 0, err
+	}
+	return tag.RowsAffected(), nil
 }

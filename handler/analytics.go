@@ -123,3 +123,25 @@ func (h *AnalyticsHandler) Summary(c *fiber.Ctx) error {
 	summary.Days = days
 	return c.JSON(summary)
 }
+
+// Shipping exposes paid-order shipping economics per courier and per zone. It
+// is a separate endpoint so the Insights page can load it independently.
+func (h *AnalyticsHandler) Shipping(c *fiber.Ctx) error {
+	days, _ := strconv.Atoi(c.Query("days", "90"))
+	if days < 1 {
+		days = 1
+	}
+	if days > 365 {
+		days = 365
+	}
+	since := time.Now().UTC().AddDate(0, 0, -days)
+	economics, err := h.repo.ShippingEconomics(since)
+	if err != nil {
+		log.Printf("shipping economics failed: %v", err)
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+			"error": "Failed to load shipping economics",
+		})
+	}
+	economics.Days = days
+	return c.JSON(economics)
+}

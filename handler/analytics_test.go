@@ -18,6 +18,7 @@ func analyticsApp() (*fiber.App, *repository.MemoryAnalyticsRepository) {
 	h := handler.NewAnalyticsHandler(repo)
 	app.Post("/events", h.Record)
 	app.Get("/admin/analytics", h.Summary)
+	app.Get("/admin/analytics/shipping", h.Shipping)
 	return app, repo
 }
 
@@ -74,5 +75,31 @@ func TestAnalyticsRejectsUnknownEvent(t *testing.T) {
 	}
 	if resp.StatusCode != fiber.StatusBadRequest {
 		t.Fatalf("status = %d, want 400", resp.StatusCode)
+	}
+}
+
+func TestAnalyticsShippingEconomics(t *testing.T) {
+	app, _ := analyticsApp()
+	req, _ := http.NewRequest(http.MethodGet, "/admin/analytics/shipping?days=90", nil)
+	resp, err := app.Test(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != fiber.StatusOK {
+		t.Fatalf("status = %d, want 200", resp.StatusCode)
+	}
+	var payload struct {
+		Days      int              `json:"days"`
+		ByCourier []map[string]any `json:"by_courier"`
+		ByZone    []map[string]any `json:"by_zone"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload.Days != 90 {
+		t.Errorf("days = %d, want 90", payload.Days)
+	}
+	if payload.ByCourier == nil || payload.ByZone == nil {
+		t.Errorf("empty breakdown must be an array, got %+v", payload)
 	}
 }
