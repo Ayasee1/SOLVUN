@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha512"
@@ -780,6 +781,13 @@ func (h *OrderHandler) ShippingNotification(c *fiber.Ctx) error {
 				"error": "Invalid webhook token",
 			})
 		}
+	}
+
+	// Biteship validates a new webhook by POSTing an empty body and only saves
+	// the URL when it receives 2xx. This is not a shipment update; acknowledge
+	// it after the token check and leave real payload handling below.
+	if len(bytes.TrimSpace(c.Body())) == 0 {
+		return c.SendString("ok")
 	}
 
 	var payload struct {

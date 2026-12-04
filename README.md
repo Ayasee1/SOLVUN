@@ -607,7 +607,9 @@ gh secret set DEPLOY_KNOWN_HOSTS --env production < <(ssh-keyscan -t ed25519 <ho
 - [ ] `MEDIA_DIR` set **and** the directory owned by the service user.
 - [ ] Midtrans **Notification URL** is `https://shop.example.com/api/orders/notification`
       (Payment → Settings → Notification URL) and production mode is active.
-- [ ] Biteship webhook URL ends with `?token=<BITESHIP_WEBHOOK_TOKEN>`.
+- [ ] Biteship webhook URL ends with `?token=<BITESHIP_WEBHOOK_TOKEN>`, the
+      order API is **Aktif**, retries are enabled, and `43.218.194.247` is
+      allowed through the firewall/WAF if one is used.
 - [ ] Admin sign-in is disabled while `ADMIN_EMAIL`/`ADMIN_PASSWORD_HASH` are empty.
 - [ ] `STORE_BASE_URL` and `CORS_ORIGINS` use the real HTTPS origins, not `*`.
 - [ ] `solvun-backup.timer` is enabled; the first `journalctl --user -u solvun-backup` run succeeded.
