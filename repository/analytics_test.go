@@ -46,6 +46,7 @@ func TestPostgresAnalyticsSummary(t *testing.T) {
 	for _, event := range []model.AnalyticsEvent{
 		{OccurredAt: now, Event: "product_view", SessionID: "session-aaa"},
 		{OccurredAt: now, Event: "add_to_cart", SessionID: "session-aaa"},
+		{OccurredAt: now, Event: "checkout_started", SessionID: "session-aaa"},
 		{OccurredAt: now, Event: "checkout_started", SessionID: "session-bbb"},
 	} {
 		if err := analytics.Record(event); err != nil {
@@ -57,7 +58,7 @@ func TestPostgresAnalyticsSummary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if summary.Funnel.Views != 1 || summary.Funnel.AddToCart != 1 || summary.Funnel.CheckoutStarted != 1 {
+	if summary.Funnel.Views != 1 || summary.Funnel.AddToCart != 1 || summary.Funnel.CheckoutStarted != 2 {
 		t.Errorf("funnel = %+v", summary.Funnel)
 	}
 	if summary.Funnel.Orders != 1 || summary.Funnel.Paid != 1 || summary.PaidOrders != 1 {
@@ -92,9 +93,21 @@ func TestPostgresAnalyticsSummary(t *testing.T) {
 	if summary.PaidSessions != 1 {
 		t.Errorf("paid sessions = %d, want 1", summary.PaidSessions)
 	}
-	if summary.ViewToPaidPct != 100 || summary.CheckoutToPaidPct != 100 {
-		t.Errorf("conversion = %.1f%% / %.1f%%, want 100/100",
+	if summary.PaidSessionsWithView != 1 || summary.PaidSessionsWithCheckout != 1 {
+		t.Errorf("matched paid sessions = %d/%d, want 1/1",
+			summary.PaidSessionsWithView, summary.PaidSessionsWithCheckout)
+	}
+	// One paid session reached checkout out of two sessions that started it, so
+	// checkout to paid is 50% and cannot exceed 100% by construction.
+	if summary.ViewToPaidPct != 100 || summary.CheckoutToPaidPct != 50 {
+		t.Errorf("conversion = %.1f%% / %.1f%%, want 100/50",
 			summary.ViewToPaidPct, summary.CheckoutToPaidPct)
+	}
+	if summary.ProviderFeeOrders != 1 {
+		t.Errorf("provider fee orders = %d, want 1", summary.ProviderFeeOrders)
+	}
+	if !summary.CMProvisional {
+		t.Error("CM should be provisional while HPP coverage is 50%")
 	}
 	// 5000 subsidy on 12000 revenue.
 	if summary.SubsidyPct != 41.7 {
@@ -242,5 +255,66 @@ func TestPostgresShippingCostModel(t *testing.T) {
 	}
 	if len(memory.Buckets) != 0 {
 		t.Errorf("memory buckets = %+v", memory.Buckets)
+	}
+}
+
+func TestPostgresAnalyticsIgnoresLegacyProviderFee(t *testing.T) {
+	pool, orders := postgresSettleRepo(t)
+	ctx := context.Background()
+	if _, err := pool.Exec(ctx, `TRUNCATE analytics_events`); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	order := model.UserOrder{
+		ID:           uuid.New(),
+		Username:     "Legacy fee",
+		Status:       model.OrderStatusPaid,
+		Total:        20000,
+		ShippingCost: 10000,
+		Courier:      "jne",
+		CreatedAt:    now,
+		Address:      model.Address{City: "Bandung", State: "Jawa Barat", ZipCode: "40123"},
+		OrderItem: []model.Item{
+			{ID: 1, NameItem: "A", Price: 10000, Qty: 2, WeightGram: 500, CostPrice: 500},
+		},
+		Shipment: &model.ShipmentInfo{
+			ProviderID: "provider", ProviderFee: 4000, FeeDifference: -6000,
+			FeeSource: "legacy_price_fallback",
+		},
+	}
+	if err := orders.Save(order); err != nil {
+		t.Fatal(err)
+	}
+
+	analytics := NewPostgresAnalyticsRepository(pool)
+	summary, err := analytics.Summary(now.Add(-time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if summary.ProviderFee != 0 || summary.ProviderFeeOrders != 0 || summary.FeeDifference != 0 {
+		t.Errorf("legacy fee leaked into summary: %+v", summary)
+	}
+	// 20000 revenue - 1000 COGS - 10000 neutral shipping cost.
+	if summary.CM != 9000 {
+		t.Errorf("CM = %d, want 9000 (legacy fee must not be subtracted)", summary.CM)
+	}
+	if !summary.CMProvisional {
+		t.Error("CM must be provisional when provider cost is unknown")
+	}
+
+	economics, err := analytics.ShippingEconomics(now.Add(-time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(economics.ByCourier) != 1 || economics.ByCourier[0].FeeOrders != 0 || economics.ByCourier[0].ProviderFee != 0 {
+		t.Errorf("legacy fee leaked into shipping economics: %+v", economics.ByCourier)
+	}
+
+	costModel, err := analytics.ShippingCostModel(now.Add(-time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(costModel.Buckets) != 1 || costModel.Buckets[0].FeeOrders != 0 || !costModel.Buckets[0].LowSample {
+		t.Errorf("legacy fee leaked into cost model: %+v", costModel.Buckets)
 	}
 }

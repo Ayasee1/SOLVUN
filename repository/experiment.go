@@ -511,8 +511,9 @@ func (r *PostgresExperimentRepository) Report(key string, since time.Time) (*mod
 				COALESCE(sum(COALESCE((refund->>'amount')::bigint, 0)) FILTER (WHERE status IN ('refunded', 'needs_refund') OR refund IS NOT NULL), 0)::bigint,
 				COALESCE(sum(payment_fee) FILTER (WHERE status = 'paid'), 0)::bigint,
 				count(*) FILTER (WHERE status = 'paid' AND LOWER(COALESCE(shipment->>'status', '')) IN ('cancelled', 'canceled', 'failed', 'rejected', 'returned')),
+				count(*) FILTER (WHERE status = 'paid' AND `+knownProviderFeeSQL+` IS NOT NULL),
 				COALESCE(sum(COALESCE((refund->>'amount')::bigint, 0)) FILTER (WHERE status = 'paid' AND refund IS NOT NULL), 0)::bigint,
-				COALESCE(sum(COALESCE((shipment->>'provider_fee')::bigint, shipping_cost)) FILTER (WHERE status = 'paid'), 0)::bigint
+				COALESCE(sum(COALESCE(`+knownProviderFeeSQL+`, shipping_cost)) FILTER (WHERE status = 'paid'), 0)::bigint
 			FROM orders
 			WHERE created_at >= $1 AND analytics_session_id IN (
 				SELECT session_id FROM experiment_exposures
@@ -520,18 +521,23 @@ func (r *PostgresExperimentRepository) Report(key string, since time.Time) (*mod
 			)`, since, key, variant.Key).
 			Scan(&row.Orders, &row.Paid, &row.Expired, &row.Revenue, &row.Subsidy,
 				&row.Refunded, &row.RefundAmount, &row.PaymentFee, &row.ShipFailed,
-				&paidRefunds, &costBasis); err != nil {
+				&row.ProviderFeeOrders, &paidRefunds, &costBasis); err != nil {
 			return nil, err
 		}
 		if err := r.pool.QueryRow(ctx, `
-			SELECT COALESCE(sum(COALESCE((item->>'cost_price')::bigint, 0) * (item->>'qty')::int), 0)::bigint
+			SELECT
+				COALESCE(sum(COALESCE((item->>'cost_price')::bigint, 0) * (item->>'qty')::int), 0)::bigint,
+				count(*),
+				count(*) FILTER (WHERE COALESCE((item->>'cost_price')::bigint, 0) > 0)
 			FROM orders o CROSS JOIN LATERAL jsonb_array_elements(o.items) item
 			WHERE o.status = 'paid' AND o.created_at >= $1 AND o.analytics_session_id IN (
 				SELECT session_id FROM experiment_exposures
 				WHERE experiment_key = $2 AND variant = $3
-			)`, since, key, variant.Key).Scan(&row.COGS); err != nil {
+			)`, since, key, variant.Key).Scan(&row.COGS, &row.PaidLines, &row.PricedLines); err != nil {
 			return nil, err
 		}
+		row.CMProvisional = row.Paid > 0 &&
+			(row.PricedLines < row.PaidLines || row.ProviderFeeOrders < row.Paid)
 		// Fully refunded orders leave revenue (status is no longer paid), while a
 		// partial refund on a still-paid order must reduce CM here.
 		row.CM = row.Revenue - row.COGS - costBasis - paidRefunds - row.PaymentFee

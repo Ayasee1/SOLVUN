@@ -21,7 +21,9 @@ const shippingThresholdExperimentKey = "shipping-threshold"
 // A missing, stopped, or malformed experiment leaves the base policy intact;
 // shipping must keep working even when the experiment service is empty.
 func applyShippingExperiment(repo repository.ExperimentRepository, sessionID string, policy shipping.Policy) (shipping.Policy, string) {
-	if repo == nil || sessionID == "" {
+	if repo == nil || sessionID == "" || !policy.Enabled {
+		// Experiments may tune an enabled rule, but they must never re-enable a
+		// policy that a kill switch or condition deliberately disabled.
 		return policy, ""
 	}
 	experiment, err := repo.Get(shippingThresholdExperimentKey)
@@ -36,9 +38,6 @@ func applyShippingExperiment(repo repository.ExperimentRepository, sessionID str
 	for _, arm := range experiment.Variants {
 		if arm.Key != variant {
 			continue
-		}
-		if enabled, ok := boolParam(arm.Params["enabled"]); ok {
-			policy.Enabled = enabled
 		}
 		if threshold, ok := intParam(arm.Params["threshold"]); ok && threshold >= 0 {
 			policy.Threshold = threshold
@@ -70,9 +69,4 @@ func intParam(value any) (int, bool) {
 		return int(typed), true
 	}
 	return 0, false
-}
-
-func boolParam(value any) (bool, bool) {
-	typed, ok := value.(bool)
-	return typed, ok
 }

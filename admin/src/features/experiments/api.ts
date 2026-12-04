@@ -22,6 +22,10 @@ export type VariantReport = {
   orders: number
   paid: number
   expired: number
+  provider_fee_orders: number
+  paid_lines: number
+  priced_lines: number
+  cm_provisional: boolean
   revenue: number
   cogs: number
   subsidy: number
