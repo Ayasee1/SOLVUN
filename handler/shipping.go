@@ -13,9 +13,10 @@ import (
 )
 
 type ShippingHandler struct {
-	provider shipping.Provider
-	repo     repository.ProductRepository
-	policy   repository.ShippingSettingsRepository
+	provider    shipping.Provider
+	repo        repository.ProductRepository
+	policy      repository.ShippingSettingsRepository
+	experiments repository.ExperimentRepository
 }
 
 func NewShippingHandler(provider shipping.Provider, repo repository.ProductRepository) *ShippingHandler {
@@ -27,8 +28,14 @@ func (h *ShippingHandler) SetPolicyRepository(policy repository.ShippingSettings
 	h.policy = policy
 }
 
+// SetExperimentRepository enables per-session shipping policy variants.
+func (h *ShippingHandler) SetExperimentRepository(experiments repository.ExperimentRepository) {
+	h.experiments = experiments
+}
+
 type ratesRequest struct {
 	DestinationPostalCode string  `json:"destination_postal_code"`
+	SessionID             string  `json:"session_id"`
 	DestinationLat        float64 `json:"destination_lat"`
 	DestinationLon        float64 `json:"destination_lon"`
 	Items                 []struct {
@@ -125,9 +132,10 @@ func (h *ShippingHandler) Rates(c *fiber.Ctx) error {
 	if h.policy != nil {
 		policy, _ = h.policy.Get()
 	}
+	policy, variant := applyShippingExperiment(h.experiments, req.SessionID, policy)
 	applied := shipping.ApplyPolicy(rates, policy, subtotal, weight, req.DestinationPostalCode)
 
-	return c.JSON(fiber.Map{
+	response := fiber.Map{
 		"weight_gram": weight,
 		"subtotal":    subtotal,
 		"rates":       applied,
@@ -137,7 +145,14 @@ func (h *ShippingHandler) Rates(c *fiber.Ctx) error {
 			"max_subsidy": policy.MaxSubsidy,
 			"eligible":    policy.Applies(subtotal, weight, req.DestinationPostalCode),
 		},
-	})
+	}
+	if variant != "" {
+		response["experiment"] = fiber.Map{
+			"key":     shippingThresholdExperimentKey,
+			"variant": variant,
+		}
+	}
+	return c.JSON(response)
 }
 
 // GetPolicy exposes the active free-shipping rule to the storefront (for the
@@ -153,6 +168,7 @@ func (h *ShippingHandler) GetPolicy(c *fiber.Ctx) error {
 			})
 		}
 	}
+	policy, _ = applyShippingExperiment(h.experiments, c.Query("session_id"), policy)
 	return c.JSON(fiber.Map{
 		"enabled":         policy.Enabled,
 		"threshold":       policy.Threshold,

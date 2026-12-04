@@ -29,6 +29,9 @@ type ExperimentRepository interface {
 	UpdateStatus(key, status string) (*model.Experiment, error)
 	Assign(key, sessionID string) (string, error)
 	Expose(key, sessionID, idempotencyKey string) (string, error)
+	// MarkExposed records an exposure for a variant the caller already resolved,
+	// avoiding a second assignment lookup on hot paths.
+	MarkExposed(key, sessionID, variant, idempotencyKey string) error
 	Report(key string, since time.Time) (*model.ExperimentReport, error)
 }
 
@@ -179,6 +182,28 @@ func (r *MemoryExperimentRepository) Expose(key, sessionID, idempotencyKey strin
 	}
 	r.exposures[key][variant][sessionID] = time.Now().UTC()
 	return variant, nil
+}
+
+func (r *MemoryExperimentRepository) MarkExposed(key, sessionID, variant, idempotencyKey string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, ok := r.experiments[key]; !ok {
+		return ErrExperimentNotFound
+	}
+	if idempotencyKey != "" {
+		if _, ok := r.seen[idempotencyKey]; ok {
+			return nil
+		}
+		r.seen[idempotencyKey] = struct{}{}
+	}
+	if r.exposures[key] == nil {
+		r.exposures[key] = make(map[string]map[string]time.Time)
+	}
+	if r.exposures[key][variant] == nil {
+		r.exposures[key][variant] = make(map[string]time.Time)
+	}
+	r.exposures[key][variant][sessionID] = time.Now().UTC()
+	return nil
 }
 
 func (r *MemoryExperimentRepository) Report(key string, since time.Time) (*model.ExperimentReport, error) {
@@ -356,16 +381,20 @@ func (r *PostgresExperimentRepository) Expose(key, sessionID, idempotencyKey str
 	if err != nil {
 		return "", err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), queryTimeout)
-	defer cancel()
-	_, err = r.pool.Exec(ctx, `
-		INSERT INTO experiment_exposures (experiment_key, session_id, variant, idempotency_key)
-		VALUES ($1, $2, $3, NULLIF($4, ''))
-		ON CONFLICT (idempotency_key) DO NOTHING`, key, sessionID, variant, idempotencyKey)
-	if err != nil {
+	if err := r.MarkExposed(key, sessionID, variant, idempotencyKey); err != nil {
 		return "", err
 	}
 	return variant, nil
+}
+
+func (r *PostgresExperimentRepository) MarkExposed(key, sessionID, variant, idempotencyKey string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), queryTimeout)
+	defer cancel()
+	_, err := r.pool.Exec(ctx, `
+		INSERT INTO experiment_exposures (experiment_key, session_id, variant, idempotency_key)
+		VALUES ($1, $2, $3, NULLIF($4, ''))
+		ON CONFLICT (idempotency_key) DO NOTHING`, key, sessionID, variant, idempotencyKey)
+	return err
 }
 
 func (r *PostgresExperimentRepository) Report(key string, since time.Time) (*model.ExperimentReport, error) {
@@ -387,19 +416,26 @@ func (r *PostgresExperimentRepository) Report(key string, since time.Time) (*mod
 		}
 		row := model.VariantReport{Key: variant.Key, Exposed: exposed}
 		var costBasis int
+		var paidRefunds int
 		if err := r.pool.QueryRow(ctx, `
 			SELECT
 				count(*),
 				count(*) FILTER (WHERE status = 'paid'),
+				count(*) FILTER (WHERE status = 'expired'),
 				COALESCE(sum(total) FILTER (WHERE status = 'paid'), 0)::bigint,
 				COALESCE(sum(shipping_subsidy) FILTER (WHERE status = 'paid'), 0)::bigint,
+				count(*) FILTER (WHERE status IN ('refunded', 'needs_refund') OR refund IS NOT NULL),
+				COALESCE(sum(COALESCE((refund->>'amount')::bigint, 0)) FILTER (WHERE status IN ('refunded', 'needs_refund') OR refund IS NOT NULL), 0)::bigint,
+				count(*) FILTER (WHERE status = 'paid' AND LOWER(COALESCE(shipment->>'status', '')) IN ('cancelled', 'canceled', 'failed', 'rejected', 'returned')),
+				COALESCE(sum(COALESCE((refund->>'amount')::bigint, 0)) FILTER (WHERE status = 'paid' AND refund IS NOT NULL), 0)::bigint,
 				COALESCE(sum(COALESCE((shipment->>'provider_fee')::bigint, shipping_cost)) FILTER (WHERE status = 'paid'), 0)::bigint
 			FROM orders
 			WHERE created_at >= $1 AND analytics_session_id IN (
 				SELECT session_id FROM experiment_exposures
 				WHERE experiment_key = $2 AND variant = $3
 			)`, since, key, variant.Key).
-			Scan(&row.Orders, &row.Paid, &row.Revenue, &row.Subsidy, &costBasis); err != nil {
+			Scan(&row.Orders, &row.Paid, &row.Expired, &row.Revenue, &row.Subsidy,
+				&row.Refunded, &row.RefundAmount, &row.ShipFailed, &paidRefunds, &costBasis); err != nil {
 			return nil, err
 		}
 		if err := r.pool.QueryRow(ctx, `
@@ -411,7 +447,9 @@ func (r *PostgresExperimentRepository) Report(key string, since time.Time) (*mod
 			)`, since, key, variant.Key).Scan(&row.COGS); err != nil {
 			return nil, err
 		}
-		row.CM = row.Revenue - row.COGS - costBasis
+		// Fully refunded orders leave revenue (status is no longer paid), while a
+		// partial refund on a still-paid order must reduce CM here.
+		row.CM = row.Revenue - row.COGS - costBasis - paidRefunds
 		if row.Paid > 0 {
 			row.AOV = row.Revenue / row.Paid
 		}

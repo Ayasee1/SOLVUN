@@ -16,6 +16,7 @@ export type AnalyticsSummary = {
   provider_fee: number
   fee_difference: number
   subsidy: number
+  refunds: number
   gross_margin: number
   cm: number
   aov: number

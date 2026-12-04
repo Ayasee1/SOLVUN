@@ -117,6 +117,7 @@ export function Analytics() {
                 label='Provider fee difference'
                 value={rupiah.format(data.fee_difference)}
               />
+              <Stat label='Refunds' value={rupiah.format(data.refunds)} />
             </div>
 
             <Card>
@@ -131,7 +132,8 @@ export function Analytics() {
                 <p>
                   If provider fees are missing, CM uses the shipping the
                   customer paid as the cost basis for that order, so the number
-                  is conservative rather than optimistic.
+                  is conservative rather than optimistic. Refunds on paid orders
+                  are subtracted; fully refunded orders leave revenue.
                 </p>
                 <p>
                   Payment-gateway fees are not stored yet, so real CM will be

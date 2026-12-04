@@ -3,10 +3,13 @@ package model
 import "time"
 
 // ExperimentVariant is one arm of a controlled experiment. Weights are
-// percentages of traffic and must add up to 100.
+// percentages of traffic and must add up to 100. Params is optional feature
+// configuration (for example a shipping threshold) applied by the code that
+// consumes the experiment; reports only use Key and Weight.
 type ExperimentVariant struct {
-	Key    string `json:"key"`
-	Weight int    `json:"weight"`
+	Key    string         `json:"key"`
+	Weight int            `json:"weight"`
+	Params map[string]any `json:"params,omitempty"`
 }
 
 // Experiment is a server-side A/B/n test. Assignment is deterministic by
@@ -24,14 +27,22 @@ type Experiment struct {
 
 // VariantReport contains per-arm outcomes. CM is before payment fees and uses
 // the recorded provider fee when present.
+//
+// The guardrail columns exist to catch a treatment that lifts the primary
+// metric while quietly hurting the business: unpaid orders, refunds, and
+// failed shipments.
 type VariantReport struct {
 	Key          string `json:"key"`
 	Exposed      int    `json:"exposed"`
 	Orders       int    `json:"orders"`
 	Paid         int    `json:"paid"`
+	Expired      int    `json:"expired"`
 	Revenue      int    `json:"revenue"`
 	COGS         int    `json:"cogs"`
 	Subsidy      int    `json:"subsidy"`
+	Refunded     int    `json:"refunded"`
+	RefundAmount int    `json:"refund_amount"`
+	ShipFailed   int    `json:"shipment_failed"`
 	CM           int    `json:"cm"`
 	AOV          int    `json:"aov"`
 	CMperVisitor int    `json:"cm_per_visitor"`

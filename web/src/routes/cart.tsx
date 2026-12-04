@@ -11,6 +11,7 @@ import {
   fetchShippingPolicy,
   type ShippingPolicy,
 } from '@/lib/api'
+import { analyticsSessionID } from '@/lib/analytics'
 import { formatRupiah } from '@/lib/format'
 
 export const Route = createFileRoute('/cart')({ component: CartPage })
@@ -21,8 +22,11 @@ function CartPage() {
   const [shippingPolicy, setShippingPolicy] = useState<ShippingPolicy | null>(null)
 
   useEffect(() => {
+    // An empty cart shows no progress bar, so it must not count as an
+    // experiment exposure.
+    if (items.length === 0) return
     let cancelled = false
-    fetchShippingPolicy()
+    fetchShippingPolicy(analyticsSessionID())
       .then((policy) => {
         if (!cancelled) setShippingPolicy(policy)
       })
@@ -32,7 +36,7 @@ function CartPage() {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [items.length])
 
   // Refresh the stock snapshots so a bag saved yesterday cannot still offer
   // units that sold out or were hidden in the meantime.
@@ -100,7 +104,9 @@ function CartPage() {
         <div className='bg-muted/30 mt-6 rounded-2xl border p-4 sm:p-5'>
           {subtotal >= shippingPolicy.threshold ? (
             <p className='text-sm font-medium'>
-              Free shipping unlocked for the cheapest eligible courier.
+              Free shipping applied to the cheapest eligible courier, up to{' '}
+              {formatRupiah(shippingPolicy.max_subsidy)}. Your final shipping
+              price is shown at checkout.
             </p>
           ) : (
             <>

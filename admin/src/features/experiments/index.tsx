@@ -33,6 +33,16 @@ const rupiah = new Intl.NumberFormat('id-ID', {
   maximumFractionDigits: 0,
 })
 
+function parseParams(raw: string): Record<string, unknown> | null {
+  try {
+    const value: unknown = JSON.parse(raw || '{}')
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+    return value as Record<string, unknown>
+  } catch {
+    return null
+  }
+}
+
 export function Experiments() {
   const [experiments, setExperiments] = useState<Experiment[]>([])
   const [report, setReport] = useState<ExperimentReport | null>(null)
@@ -40,6 +50,10 @@ export function Experiments() {
   const [name, setName] = useState('')
   const [control, setControl] = useState('50')
   const [treatment, setTreatment] = useState('50')
+  const [controlParams, setControlParams] = useState('{}')
+  const [treatmentParams, setTreatmentParams] = useState(
+    '{\n  "threshold": 75000\n}'
+  )
   const [busy, setBusy] = useState(false)
 
   async function load() {
@@ -83,6 +97,12 @@ export function Experiments() {
       toast.error('Weights must be positive and add up to 100')
       return
     }
+    const controlConfig = parseParams(controlParams)
+    const treatmentConfig = parseParams(treatmentParams)
+    if (!controlConfig || !treatmentConfig) {
+      toast.error('Variant params must be JSON objects')
+      return
+    }
     setBusy(true)
     try {
       await createExperiment({
@@ -91,10 +111,15 @@ export function Experiments() {
         status: 'draft',
         primary_metric: 'cm_per_visitor',
         variants: [
-          { key: 'control', weight: controlWeight },
-          { key: 'treatment', weight: treatmentWeight },
+          { key: 'control', weight: controlWeight, params: controlConfig },
+          {
+            key: 'treatment',
+            weight: treatmentWeight,
+            params: treatmentConfig,
+          },
         ],
       })
+      setControlParams('{}')
       setKey('')
       setName('')
       await load()
@@ -194,6 +219,33 @@ export function Experiments() {
                 onChange={(event) => setTreatment(event.target.value)}
               />
             </div>
+            <div className='grid gap-2 sm:col-span-2'>
+              <Label htmlFor='exp-control-params'>Control params (JSON)</Label>
+              <Input
+                id='exp-control-params'
+                value={controlParams}
+                onChange={(event) => setControlParams(event.target.value)}
+                placeholder='{}'
+              />
+            </div>
+            <div className='grid gap-2 sm:col-span-2'>
+              <Label htmlFor='exp-treatment-params'>
+                Treatment params (JSON)
+              </Label>
+              <Input
+                id='exp-treatment-params'
+                value={treatmentParams}
+                onChange={(event) => setTreatmentParams(event.target.value)}
+                placeholder='{"threshold": 75000}'
+              />
+            </div>
+            <p className='text-xs text-muted-foreground sm:col-span-2 lg:col-span-4'>
+              For the shipping test, use key{' '}
+              <code className='font-mono'>shipping-threshold</code> and set{' '}
+              <code className='font-mono'>threshold</code> or{' '}
+              <code className='font-mono'>max_subsidy</code> in the variant
+              params. The same threshold is used in the cart and at checkout.
+            </p>
             <Button
               className='lg:col-span-4'
               onClick={() => void create()}
@@ -280,6 +332,23 @@ export function Experiments() {
                     <span>Paid orders</span>
                     <span className='text-foreground tabular-nums'>
                       {variant.paid}
+                    </span>
+                    <span>Expired unpaid</span>
+                    <span className='text-foreground tabular-nums'>
+                      {variant.expired}
+                    </span>
+                    <span>Refunded</span>
+                    <span className='text-foreground tabular-nums'>
+                      {variant.refunded} ({rupiah.format(variant.refund_amount)}
+                      )
+                    </span>
+                    <span>Failed shipments</span>
+                    <span className='text-foreground tabular-nums'>
+                      {variant.shipment_failed}
+                    </span>
+                    <span>Shipping subsidy</span>
+                    <span className='text-foreground tabular-nums'>
+                      {rupiah.format(variant.subsidy)}
                     </span>
                     <span>AOV</span>
                     <span className='text-foreground tabular-nums'>

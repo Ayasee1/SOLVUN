@@ -116,7 +116,8 @@ func TestPostgresExperimentReport(t *testing.T) {
 		OrderItem: []model.Item{{
 			ID: 1, NameItem: "A", Price: 1000, Qty: 2, TotalPrice: 2000, CostPrice: 500,
 		}},
-		Shipment: &model.ShipmentInfo{ProviderID: "provider-x", ProviderFee: 4000},
+		Shipment: &model.ShipmentInfo{ProviderID: "provider-x", ProviderFee: 4000, Status: "cancelled"},
+		Refund:   &model.RefundInfo{Key: "refund-x", Amount: 2000, RefundedAt: time.Now()},
 	}
 	if err := orders.Save(order); err != nil {
 		t.Fatal(err)
@@ -135,11 +136,15 @@ func TestPostgresExperimentReport(t *testing.T) {
 		if row.Exposed != 1 || row.Paid != 1 {
 			t.Errorf("variant row = %+v", row)
 		}
-		if row.CM != 7000 {
-			t.Errorf("CM = %d, want 7000", row.CM)
+		if row.Refunded != 1 || row.RefundAmount != 2000 || row.ShipFailed != 1 {
+			t.Errorf("guardrails = refunded %d/%d, failed %d", row.Refunded, row.RefundAmount, row.ShipFailed)
 		}
-		if row.CMperVisitor != 7000 {
-			t.Errorf("CM per visitor = %d, want 7000", row.CMperVisitor)
+		// 12000 revenue - 1000 COGS - 4000 provider fee - 2000 refund
+		if row.CM != 5000 {
+			t.Errorf("CM = %d, want 5000", row.CM)
+		}
+		if row.CMperVisitor != 5000 {
+			t.Errorf("CM per visitor = %d, want 5000", row.CMperVisitor)
 		}
 	}
 	if !found {
