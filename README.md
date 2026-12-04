@@ -309,7 +309,12 @@ Admin, all requiring a session:
 | `GET` | `/admin/orders/:id` | order detail |
 | `POST` | `/admin/orders/:id/shipment` | create the shipment for a paid order whose provider call failed |
 | `POST` | `/admin/orders/:id/refund` | full refund of a `needs_refund` order through Midtrans |
-| `GET`/`PUT` | `/admin/shipping` | read/update the free-shipping rule |
+| `GET`/`PUT` | `/admin/shipping` | read the effective rule / save a new active version |
+| `GET`/`POST` | `/admin/shipping/policies` | list and create policy versions |
+| `PATCH` | `/admin/shipping/policies/:id` | activate or deactivate a version |
+| `POST` | `/admin/shipping/policies/:id/rollback` | restore a version as a new active version |
+| `POST` | `/admin/shipping/kill` | disable all free shipping immediately |
+| `GET` | `/admin/shipping/audit` | policy audit log |
 | `GET`/`PUT` | `/admin/payment-fees` | read/update the estimated gateway fee schedule |
 | `GET` | `/admin/analytics` | funnel, revenue, AOV, CM, COGS coverage, and shipping subsidy |
 | `GET` | `/admin/analytics/shipping` | shipping economics by courier and zone |
@@ -386,20 +391,32 @@ not resurrect it.
 
 ## Shipping policy
 
-The dashboard's **Settings → Shipping** page controls the free-shipping rule:
+The dashboard's **Settings → Shipping** page controls versioned free-shipping
+policies:
 
-- minimum cart subtotal;
-- maximum subsidy per order;
-- optional postal-code prefixes (zones);
-- optional maximum cart weight;
-- enable/disable.
+- name, priority, and optional start/end schedule;
+- conditions: minimum/maximum subtotal, optional postal-code prefixes (zones),
+  optional maximum cart weight;
+- actions: enable free shipping, maximum subsidy per order, cheapest courier;
+- activate, deactivate, restore (rollback), and an explicit **kill switch**.
 
-The server applies the rule to the **cheapest eligible courier only**; faster
-services remain at full price. `POST /shipping/rates` returns `discount`,
-`final_price` and `free_shipping` per rate, and `POST /orders` recomputes the
-same rule before reserving stock, so the browser cannot invent a discount. The
-cart shows a progress bar from `GET /shipping/policy`, and the subsidy is stored
-on the order for reporting.
+Every save creates an immutable row in `shipping_policies`; `shipping_policy_audit`
+records the actor and a snapshot for create, activate, deactivate, rollback, and
+kill switch. The legacy single-row settings seed version 1 on upgrade.
+
+The highest-priority matching version wins. A matching version with free
+shipping disabled intentionally blocks lower-priority rules, which is how the
+kill switch is deterministic. The engine evaluates conditions server-side, then
+applies the subsidy to the **cheapest eligible courier only**; faster services
+remain at full price. `POST /shipping/rates` returns `discount`, `final_price`
+and `free_shipping` per rate, and `POST /orders` resolves the same active
+version before reserving stock, so the browser cannot invent a discount.
+
+If the policy lookup fails, checkout falls back to the last readable policy; if
+that also fails the order continues with **no subsidy** instead of failing. A
+matching rule that does not qualify the cart also means no subsidy. The cart
+shows a progress bar from `GET /shipping/policy`, and the subsidy is stored on
+the order for reporting.
 
 Biteship's later `order.price` webhook is still recorded separately as the
 provider fee and its difference from what the customer paid.

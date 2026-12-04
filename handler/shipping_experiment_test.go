@@ -34,8 +34,10 @@ func (f *experimentShipping) Tracking(string) (*shipping.Shipment, error) {
 func TestShippingRatesApplyExperimentThreshold(t *testing.T) {
 	productRepo := repository.NewMemoryProductRepository()
 	policyRepo := repository.NewMemoryShippingSettingsRepository()
+	// The base policy must match every cart so the experiment variants can set
+	// the threshold; the variant params do the filtering.
 	if err := policyRepo.Update(shipping.Policy{
-		Enabled: true, Threshold: 5000, MaxSubsidy: 15000,
+		Enabled: true, Threshold: 1, MaxSubsidy: 15000,
 	}); err != nil {
 		t.Fatal(err)
 	}

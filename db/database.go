@@ -152,6 +152,58 @@ CREATE TABLE IF NOT EXISTS shipping_settings (
 );
 INSERT INTO shipping_settings (id) VALUES (1) ON CONFLICT DO NOTHING;
 
+-- Versioned free-shipping policies. Every change is an immutable row; the
+-- audit table records who activated, deactivated, or rolled one back.
+CREATE TABLE IF NOT EXISTS shipping_policies (
+	id          BIGSERIAL PRIMARY KEY,
+	name        TEXT NOT NULL,
+	version     INT NOT NULL,
+	priority    INT NOT NULL DEFAULT 0,
+	conditions  JSONB NOT NULL DEFAULT '{}',
+	actions     JSONB NOT NULL DEFAULT '{}',
+	starts_at   TIMESTAMPTZ,
+	ends_at     TIMESTAMPTZ,
+	active      BOOLEAN NOT NULL DEFAULT false,
+	created_by  TEXT NOT NULL DEFAULT '',
+	approved_by TEXT NOT NULL DEFAULT '',
+	created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS shipping_policies_version_idx ON shipping_policies (version);
+CREATE INDEX IF NOT EXISTS shipping_policies_active_idx ON shipping_policies (active, priority DESC, version DESC);
+CREATE TABLE IF NOT EXISTS shipping_policy_audit (
+	id         BIGSERIAL PRIMARY KEY,
+	policy_id  BIGINT REFERENCES shipping_policies(id) ON DELETE SET NULL,
+	action     TEXT NOT NULL,
+	actor      TEXT NOT NULL DEFAULT '',
+	snapshot   JSONB,
+	created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+-- Seed the first version from the legacy single-row settings, preserving the
+-- threshold, subsidy, weight limit, and zones that were live before the upgrade.
+INSERT INTO shipping_policies (name, version, priority, conditions, actions, active, created_by, approved_by)
+SELECT
+	'Default',
+	1,
+	100,
+	jsonb_build_object(
+		'min_subtotal', free_shipping_threshold,
+		'max_weight_gram', max_weight_gram,
+		'zone_prefixes', CASE
+			WHEN btrim(zone_prefixes) = '' THEN '[]'::jsonb
+			ELSE to_jsonb(string_to_array(replace(zone_prefixes, ' ', ''), ','))
+		END
+	),
+	jsonb_build_object(
+		'free_shipping', free_shipping_enabled,
+		'max_subsidy', max_subsidy,
+		'cheapest_only', true
+	),
+	true,
+	'system',
+	'system'
+FROM shipping_settings
+WHERE id = 1 AND NOT EXISTS (SELECT 1 FROM shipping_policies);
+
 -- Estimated payment-gateway fees. The order keeps a snapshot at settlement, so
 -- changing this schedule never rewrites history.
 CREATE TABLE IF NOT EXISTS payment_fee_settings (
