@@ -318,6 +318,7 @@ Admin, all requiring a session:
 | `GET`/`PUT` | `/admin/payment-fees` | read/update the estimated gateway fee schedule |
 | `GET` | `/admin/analytics` | funnel, revenue, AOV, CM, COGS coverage, and shipping subsidy |
 | `GET` | `/admin/analytics/shipping` | shipping economics by courier and zone |
+| `GET` | `/admin/analytics/shipping-model` | expected provider cost by zone and weight band |
 | `GET`/`POST` | `/admin/experiments` | list/create experiments |
 | `PATCH` | `/admin/experiments/:key` | start/stop/draft an experiment |
 | `GET` | `/admin/experiments/:key/report` | per-variant CM and SRM check |
@@ -437,7 +438,10 @@ The dashboard's **Insights** page shows the last 30 days:
 - estimated payment-gateway fees and how many paid orders actually have one, so
   an unconfigured method cannot silently disappear from CM;
 - units sold and units per paid order, paid sessions, view → paid and checkout →
-  paid conversion, subsidy as a share of revenue, and refunded orders.
+  paid conversion, subsidy as a share of revenue, and refunded orders;
+- an expected-cost shadow model by zone and weight band: observed provider cost
+  p50/p90, charged shipping, subsidy, net, and a conservative suggested subsidy
+  cap. It never changes checkout prices by itself.
 
 Browser events are pseudonymous (`session_id` from `sessionStorage`), batched
 through `POST /events`, and deduplicated by `idempotency_key`. Names, emails,
@@ -455,6 +459,20 @@ CM is after the fees that were recorded, but gateway fees are an estimate. If a
 provider fee is missing, CM uses the shipping the customer paid as that order's
 cost basis, so the number is conservative. Refunds on paid orders are
 subtracted.
+
+### Expected shipping cost (shadow)
+
+`GET /admin/analytics/shipping-model` groups paid orders by the first two postal
+digits and weight band (0-1kg, 1-2kg, 2-5kg, 5kg+). It uses only orders where
+Biteship has reported `order.price`, and reports p50/p90 provider cost, p50
+charged shipping before subsidy, p50 subsidy, p50 net, and a suggested maximum
+subsidy. The suggestion keeps p50 charged shipping above p90 provider cost,
+rounded down to Rp500.
+
+Buckets with fewer than 5 fee-bearing orders are marked **low sample** and get
+no recommendation. This is deliberately a batch/shadow model: it is shown in
+Insights for sizing a policy, but checkout continues to use the versioned rules
+and never blocks on the estimate.
 
 ### Payment fees
 

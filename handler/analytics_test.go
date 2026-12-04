@@ -19,6 +19,7 @@ func analyticsApp() (*fiber.App, *repository.MemoryAnalyticsRepository) {
 	app.Post("/events", h.Record)
 	app.Get("/admin/analytics", h.Summary)
 	app.Get("/admin/analytics/shipping", h.Shipping)
+	app.Get("/admin/analytics/shipping-model", h.ShippingCostModel)
 	return app, repo
 }
 
@@ -159,5 +160,30 @@ func TestAnalyticsStoresAcquisitionContextAndRejectsServerEvents(t *testing.T) {
 	}
 	if resp.StatusCode != fiber.StatusBadRequest {
 		t.Fatalf("server event status = %d, want 400", resp.StatusCode)
+	}
+}
+
+func TestAnalyticsShippingCostModel(t *testing.T) {
+	app, _ := analyticsApp()
+	req, _ := http.NewRequest(http.MethodGet, "/admin/analytics/shipping-model?days=365", nil)
+	resp, err := app.Test(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != fiber.StatusOK {
+		t.Fatalf("status = %d, want 200", resp.StatusCode)
+	}
+	var payload struct {
+		Days    int              `json:"days"`
+		Buckets []map[string]any `json:"buckets"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload.Days != 365 {
+		t.Errorf("days = %d, want 365", payload.Days)
+	}
+	if payload.Buckets == nil {
+		t.Errorf("empty buckets must be an array")
 	}
 }

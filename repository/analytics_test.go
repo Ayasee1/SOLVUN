@@ -162,3 +162,85 @@ func TestPostgresAnalyticsPurgeBefore(t *testing.T) {
 		t.Errorf("views after purge = %d, want 1", summary.Funnel.Views)
 	}
 }
+
+func TestPostgresShippingCostModel(t *testing.T) {
+	pool, orders := postgresSettleRepo(t)
+	ctx := context.Background()
+	if _, err := pool.Exec(ctx, `TRUNCATE analytics_events`); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	for i := 0; i < 6; i++ {
+		order := model.UserOrder{
+			ID:              uuid.New(),
+			Username:        "Cost model",
+			Status:          model.OrderStatusPaid,
+			Total:           50000,
+			ShippingCost:    20000,
+			ShippingSubsidy: 5000,
+			Courier:         "jne",
+			CreatedAt:       now,
+			Address:         model.Address{City: "Bandung", State: "Jawa Barat", ZipCode: "40123"},
+			OrderItem: []model.Item{{
+				ID: 1, NameItem: "A", Price: 20000, Qty: 2, WeightGram: 500,
+			}},
+			Shipment: &model.ShipmentInfo{ProviderID: "provider", ProviderFee: 10000 + i*1000},
+		}
+		if err := orders.Save(order); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A second zone with a single fee: enough to display, too little to trust.
+	low := model.UserOrder{
+		ID:           uuid.New(),
+		Username:     "Low sample",
+		Status:       model.OrderStatusPaid,
+		Total:        20000,
+		ShippingCost: 15000,
+		Courier:      "jne",
+		CreatedAt:    now,
+		Address:      model.Address{City: "Surabaya", State: "Jawa Timur", ZipCode: "60111"},
+		OrderItem:    []model.Item{{ID: 1, NameItem: "B", Price: 20000, Qty: 1, WeightGram: 1500}},
+		Shipment:     &model.ShipmentInfo{ProviderID: "provider-2", ProviderFee: 9000},
+	}
+	if err := orders.Save(low); err != nil {
+		t.Fatal(err)
+	}
+
+	analytics := NewPostgresAnalyticsRepository(pool)
+	modelResult, err := analytics.ShippingCostModel(now.Add(-time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(modelResult.Buckets) != 2 {
+		t.Fatalf("buckets = %+v", modelResult.Buckets)
+	}
+	bandung := modelResult.Buckets[0]
+	if bandung.Zone != "40" || bandung.WeightBucket != "0-1kg" {
+		t.Fatalf("bandung bucket = %+v", bandung)
+	}
+	if bandung.Orders != 6 || bandung.FeeOrders != 6 || bandung.LowSample {
+		t.Errorf("bandung sample = %+v", bandung)
+	}
+	if bandung.CostP50 != 12500 || bandung.CostP90 != 14500 {
+		t.Errorf("bandung cost p50/p90 = %d/%d, want 12500/14500", bandung.CostP50, bandung.CostP90)
+	}
+	if bandung.ChargedP50 != 25000 || bandung.SubsidyP50 != 5000 || bandung.NetP50 != 7500 {
+		t.Errorf("bandung charged/subsidy/net = %d/%d/%d", bandung.ChargedP50, bandung.SubsidyP50, bandung.NetP50)
+	}
+	if bandung.RecommendedMaxSubsidy != 10500 {
+		t.Errorf("recommended cap = %d, want 10500", bandung.RecommendedMaxSubsidy)
+	}
+	surabaya := modelResult.Buckets[1]
+	if surabaya.Zone != "60" || !surabaya.LowSample || surabaya.RecommendedMaxSubsidy != 0 {
+		t.Errorf("low sample bucket = %+v", surabaya)
+	}
+
+	memory, err := NewMemoryAnalyticsRepository().ShippingCostModel(now.Add(-time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(memory.Buckets) != 0 {
+		t.Errorf("memory buckets = %+v", memory.Buckets)
+	}
+}

@@ -95,3 +95,27 @@ type ShippingEconomics struct {
 	ByCourier []ShippingBreakdown `json:"by_courier"`
 	ByZone    []ShippingBreakdown `json:"by_zone"`
 }
+
+// ShippingCostBucket is an observed provider cost for one destination zone and
+// weight band. It is descriptive, not a promise: LowSample means there are too
+// few recorded provider fees to recommend a subsidy cap.
+type ShippingCostBucket struct {
+	Zone                  string `json:"zone"`
+	WeightBucket          string `json:"weight_bucket"`
+	Orders                int    `json:"orders"`
+	FeeOrders             int    `json:"fee_orders"`
+	CostP50               int    `json:"cost_p50"`
+	CostP90               int    `json:"cost_p90"`
+	ChargedP50            int    `json:"charged_p50"`
+	SubsidyP50            int    `json:"subsidy_p50"`
+	NetP50                int    `json:"net_p50"`
+	RecommendedMaxSubsidy int    `json:"recommended_max_subsidy"`
+	LowSample             bool   `json:"low_sample"`
+}
+
+// ShippingCostModel is the shadow cost model used by the admin to size subsidy
+// caps. It never changes checkout prices on its own.
+type ShippingCostModel struct {
+	Days    int                  `json:"days"`
+	Buckets []ShippingCostBucket `json:"buckets"`
+}
