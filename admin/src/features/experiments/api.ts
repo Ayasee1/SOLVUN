@@ -1,0 +1,64 @@
+import { api } from '@/lib/api'
+
+export type ExperimentVariant = {
+  key: string
+  weight: number
+}
+
+export type Experiment = {
+  key: string
+  name: string
+  status: 'draft' | 'running' | 'stopped'
+  primary_metric: string
+  variants: ExperimentVariant[]
+  created_at: string
+  updated_at: string
+}
+
+export type VariantReport = {
+  key: string
+  exposed: number
+  orders: number
+  paid: number
+  revenue: number
+  cogs: number
+  subsidy: number
+  cm: number
+  aov: number
+  cm_per_visitor: number
+}
+
+export type ExperimentReport = {
+  experiment: Experiment
+  days: number
+  variants: VariantReport[]
+  chi_square: number
+  srm_suspect: boolean
+}
+
+export function fetchExperiments() {
+  return api.get<Experiment[]>('/admin/experiments')
+}
+
+export function createExperiment(body: {
+  key: string
+  name: string
+  status: 'draft' | 'running'
+  primary_metric: string
+  variants: ExperimentVariant[]
+}) {
+  return api.post<Experiment>('/admin/experiments', body)
+}
+
+export function updateExperimentStatus(
+  key: string,
+  status: 'draft' | 'running' | 'stopped'
+) {
+  return api.patch<Experiment>(`/admin/experiments/${key}`, { status })
+}
+
+export function fetchExperimentReport(key: string, days = 30) {
+  return api.get<ExperimentReport>(
+    `/admin/experiments/${key}/report?days=${days}`
+  )
+}

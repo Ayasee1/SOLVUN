@@ -1,0 +1,305 @@
+import { useEffect, useState } from 'react'
+import { FlaskConical, Play, Square } from 'lucide-react'
+import { toast } from 'sonner'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { ConfigDrawer } from '@/components/config-drawer'
+import { Header } from '@/components/layout/header'
+import { Main } from '@/components/layout/main'
+import { ProfileDropdown } from '@/components/profile-dropdown'
+import { Search } from '@/components/search'
+import { ThemeSwitch } from '@/components/theme-switch'
+import {
+  createExperiment,
+  fetchExperimentReport,
+  fetchExperiments,
+  updateExperimentStatus,
+  type Experiment,
+  type ExperimentReport,
+} from './api'
+
+const rupiah = new Intl.NumberFormat('id-ID', {
+  style: 'currency',
+  currency: 'IDR',
+  maximumFractionDigits: 0,
+})
+
+export function Experiments() {
+  const [experiments, setExperiments] = useState<Experiment[]>([])
+  const [report, setReport] = useState<ExperimentReport | null>(null)
+  const [key, setKey] = useState('')
+  const [name, setName] = useState('')
+  const [control, setControl] = useState('50')
+  const [treatment, setTreatment] = useState('50')
+  const [busy, setBusy] = useState(false)
+
+  async function load() {
+    try {
+      setExperiments(await fetchExperiments())
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Failed to load')
+    }
+  }
+
+  useEffect(() => {
+    let active = true
+    fetchExperiments()
+      .then((items) => {
+        if (active) setExperiments(items)
+      })
+      .catch((error) => {
+        if (active) {
+          toast.error(error instanceof Error ? error.message : 'Failed to load')
+        }
+      })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  async function create() {
+    const controlWeight = Number(control)
+    const treatmentWeight = Number(treatment)
+    if (!key.trim() || !name.trim()) {
+      toast.error('Key and name are required')
+      return
+    }
+    if (
+      !Number.isInteger(controlWeight) ||
+      !Number.isInteger(treatmentWeight) ||
+      controlWeight <= 0 ||
+      treatmentWeight <= 0 ||
+      controlWeight + treatmentWeight !== 100
+    ) {
+      toast.error('Weights must be positive and add up to 100')
+      return
+    }
+    setBusy(true)
+    try {
+      await createExperiment({
+        key: key.trim(),
+        name: name.trim(),
+        status: 'draft',
+        primary_metric: 'cm_per_visitor',
+        variants: [
+          { key: 'control', weight: controlWeight },
+          { key: 'treatment', weight: treatmentWeight },
+        ],
+      })
+      setKey('')
+      setName('')
+      await load()
+      toast.success('Experiment created')
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Failed to create')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function setStatus(
+    experiment: Experiment,
+    status: 'running' | 'stopped'
+  ) {
+    try {
+      await updateExperimentStatus(experiment.key, status)
+      await load()
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Failed to update')
+    }
+  }
+
+  async function openReport(experiment: Experiment) {
+    try {
+      setReport(await fetchExperimentReport(experiment.key, 30))
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : 'Failed to load report'
+      )
+    }
+  }
+
+  return (
+    <>
+      <Header>
+        <Search className='me-auto' />
+        <ThemeSwitch />
+        <ConfigDrawer />
+        <ProfileDropdown />
+      </Header>
+      <Main>
+        <div className='space-y-1'>
+          <h1 className='flex items-center gap-2 text-2xl font-bold tracking-tight'>
+            <FlaskConical className='size-6' />
+            Experiments
+          </h1>
+          <p className='text-sm text-muted-foreground'>
+            Assign by session, expose when the variant is shown, and judge the
+            result with CM per visitor. Check the SRM warning before trusting a
+            variant.
+          </p>
+        </div>
+
+        <Card className='mt-6'>
+          <CardHeader>
+            <CardTitle>New experiment</CardTitle>
+            <CardDescription>
+              Start with a draft, then switch it to running when the code that
+              uses the variant is deployed.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className='grid gap-4 sm:grid-cols-2 lg:grid-cols-4'>
+            <div className='grid gap-2'>
+              <Label htmlFor='exp-key'>Key</Label>
+              <Input
+                id='exp-key'
+                value={key}
+                onChange={(event) => setKey(event.target.value)}
+                placeholder='shipping-threshold'
+              />
+            </div>
+            <div className='grid gap-2'>
+              <Label htmlFor='exp-name'>Name</Label>
+              <Input
+                id='exp-name'
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+                placeholder='Shipping threshold'
+              />
+            </div>
+            <div className='grid gap-2'>
+              <Label htmlFor='exp-control'>Control weight</Label>
+              <Input
+                id='exp-control'
+                inputMode='numeric'
+                value={control}
+                onChange={(event) => setControl(event.target.value)}
+              />
+            </div>
+            <div className='grid gap-2'>
+              <Label htmlFor='exp-treatment'>Treatment weight</Label>
+              <Input
+                id='exp-treatment'
+                inputMode='numeric'
+                value={treatment}
+                onChange={(event) => setTreatment(event.target.value)}
+              />
+            </div>
+            <Button
+              className='lg:col-span-4'
+              onClick={() => void create()}
+              disabled={busy}
+            >
+              {busy ? 'Creating...' : 'Create experiment'}
+            </Button>
+          </CardContent>
+        </Card>
+
+        <div className='mt-6 space-y-3'>
+          {experiments.length === 0 ? (
+            <p className='text-sm text-muted-foreground'>No experiments yet.</p>
+          ) : (
+            experiments.map((experiment) => (
+              <Card key={experiment.key}>
+                <CardContent className='flex flex-wrap items-center gap-3 p-4'>
+                  <div className='min-w-0 flex-1'>
+                    <div className='flex items-center gap-2'>
+                      <p className='font-medium'>{experiment.name}</p>
+                      <Badge variant='outline'>{experiment.status}</Badge>
+                    </div>
+                    <p className='font-mono text-xs text-muted-foreground'>
+                      {experiment.key} ·{' '}
+                      {experiment.variants
+                        .map((variant) => `${variant.key} ${variant.weight}%`)
+                        .join(' / ')}
+                    </p>
+                  </div>
+                  {experiment.status === 'running' ? (
+                    <Button
+                      size='sm'
+                      variant='outline'
+                      onClick={() => void setStatus(experiment, 'stopped')}
+                    >
+                      <Square className='size-3.5' />
+                      Stop
+                    </Button>
+                  ) : (
+                    <Button
+                      size='sm'
+                      variant='outline'
+                      onClick={() => void setStatus(experiment, 'running')}
+                    >
+                      <Play className='size-3.5' />
+                      Start
+                    </Button>
+                  )}
+                  <Button
+                    size='sm'
+                    variant='ghost'
+                    onClick={() => void openReport(experiment)}
+                  >
+                    Report
+                  </Button>
+                </CardContent>
+              </Card>
+            ))
+          )}
+        </div>
+
+        {report ? (
+          <Card className='mt-6'>
+            <CardHeader>
+              <CardTitle>
+                {report.experiment.name} — last {report.days} days
+              </CardTitle>
+              <CardDescription>
+                Chi-square {report.chi_square.toFixed(2)}
+                {report.srm_suspect
+                  ? ' · SRM SUSPECT: exposure split does not match the weights'
+                  : ' · exposure split looks healthy'}
+              </CardDescription>
+            </CardHeader>
+            <CardContent className='grid gap-3 md:grid-cols-2'>
+              {report.variants.map((variant) => (
+                <div key={variant.key} className='rounded-xl border p-4'>
+                  <p className='font-mono text-sm font-medium'>{variant.key}</p>
+                  <div className='mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-xs text-muted-foreground'>
+                    <span>Exposed</span>
+                    <span className='text-foreground tabular-nums'>
+                      {variant.exposed}
+                    </span>
+                    <span>Paid orders</span>
+                    <span className='text-foreground tabular-nums'>
+                      {variant.paid}
+                    </span>
+                    <span>AOV</span>
+                    <span className='text-foreground tabular-nums'>
+                      {rupiah.format(variant.aov)}
+                    </span>
+                    <span>CM</span>
+                    <span className='text-foreground tabular-nums'>
+                      {rupiah.format(variant.cm)}
+                    </span>
+                    <span>CM / visitor</span>
+                    <span className='text-foreground tabular-nums'>
+                      {rupiah.format(variant.cm_per_visitor)}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </CardContent>
+          </Card>
+        ) : null}
+      </Main>
+    </>
+  )
+}

@@ -1,6 +1,7 @@
 import {
   BarChart3,
   Bell,
+  FlaskConical,
   Command,
   LayoutDashboard,
   MessagesSquare,
@@ -45,6 +46,11 @@ export const sidebarData: SidebarData = {
           title: 'Insights',
           url: '/analytics',
           icon: BarChart3,
+        },
+        {
+          title: 'Experiments',
+          url: '/experiments',
+          icon: FlaskConical,
         },
         {
           title: 'Products',
