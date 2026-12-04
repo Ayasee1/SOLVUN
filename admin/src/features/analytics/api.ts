@@ -61,3 +61,28 @@ export function fetchAnalytics(days = 30) {
 export function fetchShippingEconomics(days = 90) {
   return api.get<ShippingEconomics>(`/admin/analytics/shipping?days=${days}`)
 }
+
+export type ShippingCostBucket = {
+  zone: string
+  weight_bucket: string
+  orders: number
+  fee_orders: number
+  cost_p50: number
+  cost_p90: number
+  charged_p50: number
+  subsidy_p50: number
+  net_p50: number
+  recommended_max_subsidy: number
+  low_sample: boolean
+}
+
+export type ShippingCostModel = {
+  days: number
+  buckets: ShippingCostBucket[]
+}
+
+export function fetchShippingCostModel(days = 365) {
+  return api.get<ShippingCostModel>(
+    `/admin/analytics/shipping-model?days=${days}`
+  )
+}

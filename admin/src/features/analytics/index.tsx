@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { queryWithToast } from '@/lib/query'
+import { Badge } from '@/components/ui/badge'
 import {
   Card,
   CardContent,
@@ -23,8 +24,10 @@ import { Search } from '@/components/search'
 import { ThemeSwitch } from '@/components/theme-switch'
 import {
   fetchAnalytics,
+  fetchShippingCostModel,
   fetchShippingEconomics,
   type ShippingBreakdown,
+  type ShippingCostBucket,
 } from './api'
 
 const rupiah = new Intl.NumberFormat('id-ID', {
@@ -126,6 +129,88 @@ function BreakdownTable({
   )
 }
 
+function CostModelTable({ rows }: { rows: ShippingCostBucket[] }) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Expected shipping cost (shadow)</CardTitle>
+        <CardDescription>
+          Last 365 days, paid orders with a recorded Biteship fee. Robust
+          p50/p90 by zone and weight band. Suggested cap keeps the p50 charged
+          shipping above the p90 provider cost; it is never applied
+          automatically.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        {rows.length === 0 ? (
+          <p className='text-sm text-muted-foreground'>
+            No orders with a recorded provider fee yet.
+          </p>
+        ) : (
+          <div className='overflow-hidden rounded-md border'>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Zone</TableHead>
+                  <TableHead>Weight</TableHead>
+                  <TableHead className='text-right'>Fee / orders</TableHead>
+                  <TableHead className='text-right'>Cost p50</TableHead>
+                  <TableHead className='text-right'>Cost p90</TableHead>
+                  <TableHead className='text-right'>Charged p50</TableHead>
+                  <TableHead className='text-right'>Subsidy p50</TableHead>
+                  <TableHead className='text-right'>Net p50</TableHead>
+                  <TableHead className='text-right'>Suggested cap</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rows.map((row) => (
+                  <TableRow key={`${row.zone}-${row.weight_bucket}`}>
+                    <TableCell className='font-mono text-xs'>
+                      {row.zone}
+                    </TableCell>
+                    <TableCell>{row.weight_bucket}</TableCell>
+                    <TableCell className='text-right tabular-nums'>
+                      {row.fee_orders}/{row.orders}
+                    </TableCell>
+                    <TableCell className='text-right tabular-nums'>
+                      {row.fee_orders > 0 ? rupiah.format(row.cost_p50) : '—'}
+                    </TableCell>
+                    <TableCell className='text-right tabular-nums'>
+                      {row.fee_orders > 0 ? rupiah.format(row.cost_p90) : '—'}
+                    </TableCell>
+                    <TableCell className='text-right tabular-nums'>
+                      {rupiah.format(row.charged_p50)}
+                    </TableCell>
+                    <TableCell className='text-right tabular-nums'>
+                      {rupiah.format(row.subsidy_p50)}
+                    </TableCell>
+                    <TableCell
+                      className={
+                        row.fee_orders > 0 && row.net_p50 < 0
+                          ? 'text-right text-red-600 tabular-nums'
+                          : 'text-right tabular-nums'
+                      }
+                    >
+                      {row.fee_orders > 0 ? rupiah.format(row.net_p50) : '—'}
+                    </TableCell>
+                    <TableCell className='text-right tabular-nums'>
+                      {row.low_sample ? (
+                        <Badge variant='outline'>low sample</Badge>
+                      ) : (
+                        rupiah.format(row.recommended_max_subsidy)
+                      )}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  )
+}
+
 export function Analytics() {
   const query = useQuery({
     queryKey: ['analytics', 30],
@@ -137,8 +222,14 @@ export function Analytics() {
     queryFn: () => queryWithToast(() => fetchShippingEconomics(90)),
     retry: false,
   })
+  const modelQuery = useQuery({
+    queryKey: ['analytics', 'shipping-model', 365],
+    queryFn: () => queryWithToast(() => fetchShippingCostModel(365)),
+    retry: false,
+  })
   const data = query.data
   const shipping = shippingQuery.data
+  const model = modelQuery.data
 
   return (
     <>
@@ -255,6 +346,7 @@ export function Analytics() {
               description='Grouped by the first two digits of the destination postal code. Use this to decide which zones need a tighter subsidy cap.'
               rows={shipping?.by_zone ?? []}
             />
+            <CostModelTable rows={model?.buckets ?? []} />
 
             <Card>
               <CardHeader>

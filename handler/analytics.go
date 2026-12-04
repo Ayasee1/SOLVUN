@@ -178,3 +178,26 @@ func (h *AnalyticsHandler) Shipping(c *fiber.Ctx) error {
 	economics.Days = days
 	return c.JSON(economics)
 }
+
+// ShippingCostModel exposes the shadow cost model: observed provider cost by
+// zone and weight band, plus a conservative subsidy recommendation. It never
+// changes checkout prices by itself.
+func (h *AnalyticsHandler) ShippingCostModel(c *fiber.Ctx) error {
+	days, _ := strconv.Atoi(c.Query("days", "365"))
+	if days < 1 {
+		days = 1
+	}
+	if days > 730 {
+		days = 730
+	}
+	since := time.Now().UTC().AddDate(0, 0, -days)
+	model, err := h.repo.ShippingCostModel(since)
+	if err != nil {
+		log.Printf("shipping cost model failed: %v", err)
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+			"error": "Failed to load shipping cost model",
+		})
+	}
+	model.Days = days
+	return c.JSON(model)
+}

@@ -86,6 +86,7 @@ func SetupRoutes(app *fiber.App, ph *handler.ProductHandler, oh *handler.OrderHa
 	admin.Get("/stats", oh.GetStats)
 	admin.Get("/analytics", ah.Summary)
 	admin.Get("/analytics/shipping", ah.Shipping)
+	admin.Get("/analytics/shipping-model", ah.ShippingCostModel)
 	admin.Get("/experiments", eh.List)
 	admin.Post("/experiments", eh.Create)
 	admin.Patch("/experiments/:key", eh.UpdateStatus)

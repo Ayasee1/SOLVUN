@@ -18,6 +18,7 @@ type AnalyticsRepository interface {
 	Record(event model.AnalyticsEvent) error
 	Summary(since time.Time) (model.AnalyticsSummary, error)
 	ShippingEconomics(since time.Time) (model.ShippingEconomics, error)
+	ShippingCostModel(since time.Time) (model.ShippingCostModel, error)
 	// PurgeBefore deletes events older than cutoff and reports how many rows
 	// were removed. The retention window is configuration, not user input.
 	PurgeBefore(cutoff time.Time) (int64, error)
@@ -89,6 +90,10 @@ func (r *MemoryAnalyticsRepository) ShippingEconomics(time.Time) (model.Shipping
 		ByCourier: []model.ShippingBreakdown{},
 		ByZone:    []model.ShippingBreakdown{},
 	}, nil
+}
+
+func (r *MemoryAnalyticsRepository) ShippingCostModel(time.Time) (model.ShippingCostModel, error) {
+	return model.ShippingCostModel{Buckets: []model.ShippingCostBucket{}}, nil
 }
 
 func (r *MemoryAnalyticsRepository) PurgeBefore(cutoff time.Time) (int64, error) {
@@ -303,4 +308,81 @@ func (r *PostgresAnalyticsRepository) PurgeBefore(cutoff time.Time) (int64, erro
 		return 0, err
 	}
 	return tag.RowsAffected(), nil
+}
+
+// minCostModelSample is the number of orders with a recorded provider fee
+// needed before recommending a subsidy cap. Below this the bucket is shown but
+// marked LowSample.
+const minCostModelSample = 5
+
+// ShippingCostModel groups paid orders by zone and weight band and uses robust
+// quantiles (p50/p90) instead of a mean, so one bad shipment cannot set the
+// recommendation. Provider cost is only known when Biteship has reported
+// order.price; those orders are counted separately.
+func (r *PostgresAnalyticsRepository) ShippingCostModel(since time.Time) (model.ShippingCostModel, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), queryTimeout)
+	defer cancel()
+
+	rows, err := r.pool.Query(ctx, `
+		WITH paid AS (
+			SELECT
+				COALESCE(NULLIF(LEFT(COALESCE(address->>'zip_code', ''), 2), ''), 'unknown') AS zone,
+				COALESCE((
+					SELECT sum((item->>'weight_gram')::int * (item->>'qty')::int)
+					FROM jsonb_array_elements(items) item
+				), 0) AS weight_gram,
+				(shipment->>'provider_fee')::bigint AS provider_fee,
+				shipping_cost,
+				shipping_subsidy
+			FROM orders
+			WHERE status = 'paid' AND created_at >= $1
+		)
+		SELECT
+			zone,
+			CASE
+				WHEN weight_gram <= 0 THEN 'unknown'
+				WHEN weight_gram <= 1000 THEN '0-1kg'
+				WHEN weight_gram <= 2000 THEN '1-2kg'
+				WHEN weight_gram <= 5000 THEN '2-5kg'
+				ELSE '5kg+'
+			END AS weight_bucket,
+			count(*)::int,
+			count(provider_fee)::int,
+			COALESCE(round(percentile_cont(0.5) WITHIN GROUP (ORDER BY provider_fee)
+				FILTER (WHERE provider_fee IS NOT NULL))::bigint, 0),
+			COALESCE(round(percentile_cont(0.9) WITHIN GROUP (ORDER BY provider_fee)
+				FILTER (WHERE provider_fee IS NOT NULL))::bigint, 0),
+			COALESCE(round(percentile_cont(0.5) WITHIN GROUP (ORDER BY shipping_cost + shipping_subsidy))::bigint, 0),
+			COALESCE(round(percentile_cont(0.5) WITHIN GROUP (ORDER BY shipping_subsidy))::bigint, 0),
+			COALESCE(round(percentile_cont(0.5) WITHIN GROUP (ORDER BY shipping_cost - provider_fee)
+				FILTER (WHERE provider_fee IS NOT NULL))::bigint, 0)
+		FROM paid
+		GROUP BY 1, 2
+		ORDER BY 1, 2`, since)
+	if err != nil {
+		return model.ShippingCostModel{}, err
+	}
+	defer rows.Close()
+
+	buckets := make([]model.ShippingCostBucket, 0)
+	for rows.Next() {
+		var bucket model.ShippingCostBucket
+		if err := rows.Scan(&bucket.Zone, &bucket.WeightBucket, &bucket.Orders,
+			&bucket.FeeOrders, &bucket.CostP50, &bucket.CostP90,
+			&bucket.ChargedP50, &bucket.SubsidyP50, &bucket.NetP50); err != nil {
+			return model.ShippingCostModel{}, err
+		}
+		if bucket.FeeOrders < minCostModelSample {
+			bucket.LowSample = true
+		} else {
+			recommended := bucket.ChargedP50 - bucket.CostP90
+			if recommended < 0 {
+				recommended = 0
+			}
+			// Round down to Rp500; a conservative cap is easier to explain.
+			bucket.RecommendedMaxSubsidy = (recommended / 500) * 500
+		}
+		buckets = append(buckets, bucket)
+	}
+	return model.ShippingCostModel{Buckets: buckets}, rows.Err()
 }
