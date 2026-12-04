@@ -91,6 +91,9 @@ type OrderHandler struct {
 	shippingPolicy repository.ShippingSettingsRepository
 	// experiments supplies the optional per-session policy variant.
 	experiments repository.ExperimentRepository
+	// paymentFees supplies the estimated gateway fee schedule snapshotted at
+	// settlement.
+	paymentFees repository.PaymentFeeRepository
 	// shipmentLocks serialize shipment creation per order. The settlement path,
 	// the admin button, and the background retrier all go through createShipment;
 	// calling the provider twice would create two shipments. Sharded so the map
@@ -139,6 +142,12 @@ func (h *OrderHandler) SetShippingPolicy(policy repository.ShippingSettingsRepos
 // variant the customer saw at checkout.
 func (h *OrderHandler) SetExperimentRepository(experiments repository.ExperimentRepository) {
 	h.experiments = experiments
+}
+
+// SetPaymentFeeRepository enables the gateway fee snapshot. Missing rules mean
+// zero, so CM is understated rather than invented.
+func (h *OrderHandler) SetPaymentFeeRepository(fees repository.PaymentFeeRepository) {
+	h.paymentFees = fees
 }
 
 // SetShippingWebhookToken requires the given token on the shipping webhook, via
@@ -614,6 +623,22 @@ func (h *OrderHandler) settlePaidOrder(order *model.UserOrder, status *payment.S
 			}
 		default:
 			return nil
+		}
+	}
+
+	// Snapshot the estimated gateway fee while the payment method is fresh. A
+	// failure here must not undo a paid order; analytics exposes fee coverage.
+	if h.paymentFees != nil {
+		if rules, err := h.paymentFees.Get(); err == nil {
+			if fee := rules.FeeFor(claimed.Total, info.Type); fee > 0 {
+				if err := h.orderRepo.SetPaymentFee(claimed.ID, fee); err != nil {
+					log.Printf("failed to record payment fee for order %s: %v", claimed.ID, err)
+				} else {
+					claimed.PaymentFee = fee
+				}
+			}
+		} else {
+			log.Printf("failed to load payment fee rules: %v", err)
 		}
 	}
 

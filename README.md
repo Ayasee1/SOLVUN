@@ -310,6 +310,7 @@ Admin, all requiring a session:
 | `POST` | `/admin/orders/:id/shipment` | create the shipment for a paid order whose provider call failed |
 | `POST` | `/admin/orders/:id/refund` | full refund of a `needs_refund` order through Midtrans |
 | `GET`/`PUT` | `/admin/shipping` | read/update the free-shipping rule |
+| `GET`/`PUT` | `/admin/payment-fees` | read/update the estimated gateway fee schedule |
 | `GET` | `/admin/analytics` | funnel, revenue, AOV, CM, COGS coverage, and shipping subsidy |
 | `GET` | `/admin/analytics/shipping` | shipping economics by courier and zone |
 | `GET`/`POST` | `/admin/experiments` | list/create experiments |
@@ -415,16 +416,28 @@ The dashboard's **Insights** page shows the last 30 days:
   blank HPP cannot silently inflate CM;
 - shipping economics for the last 90 days by courier and by destination zone
   (first two postal-code digits): paid orders, charged shipping, subsidy,
-  provider fee, net shipping, and how many orders have a recorded fee.
+  provider fee, net shipping, and how many orders have a recorded fee;
+- estimated payment-gateway fees and how many paid orders actually have one, so
+  an unconfigured method cannot silently disappear from CM.
 
 Browser events are pseudonymous (`session_id` from `sessionStorage`), batched
 through `POST /events`, and deduplicated by `idempotency_key`. Names, emails,
 phones, and IP addresses are not sent to the analytics table. Money always comes
 from the orders table; event properties are never trusted for totals.
 
-CM is before payment-gateway fees (not stored yet). If a provider fee is
-missing, CM uses the shipping the customer paid as that order's cost basis, so
-the number is conservative. Refunds on paid orders are subtracted.
+CM is after the fees that were recorded, but gateway fees are an estimate. If a
+provider fee is missing, CM uses the shipping the customer paid as that order's
+cost basis, so the number is conservative. Refunds on paid orders are
+subtracted.
+
+### Payment fees
+
+Settings → **Payment fees** stores an estimate per Midtrans payment type:
+`percent_bps` (70 = 0.7%) plus a flat rupiah amount, with a `default` rule for
+unlisted types. The fee is snapshotted on the order when the payment settles, so
+changing the schedule never rewrites history. A method left at zero has no fee
+estimate; the Insights hint `N of M paid orders have a fee` shows the coverage,
+so a missing rule is visible instead of quietly inflating CM.
 
 `ANALYTICS_RETENTION_DAYS` (default 180) deletes older `analytics_events` and
 `experiment_exposures` once a day. Orders are business records and are never
@@ -441,7 +454,7 @@ The dashboard's **Experiments** page creates server-side A/B/n tests:
 - the report shows per-variant exposed sessions, orders, paid orders, AOV, CM,
   and **CM per visitor**;
 - guardrails sit next to the primary metric: expired unpaid orders, refunds and
-  refund amount, failed shipments, and shipping subsidy;
+  refund amount, failed shipments, shipping subsidy, and payment fee;
 - a chi-square SRM check flags an exposure split that does not match the
   configured weights;
 - a sample-size guard shows the paid-conversion baseline, the exposures needed

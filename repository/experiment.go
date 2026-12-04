@@ -509,6 +509,7 @@ func (r *PostgresExperimentRepository) Report(key string, since time.Time) (*mod
 				COALESCE(sum(shipping_subsidy) FILTER (WHERE status = 'paid'), 0)::bigint,
 				count(*) FILTER (WHERE status IN ('refunded', 'needs_refund') OR refund IS NOT NULL),
 				COALESCE(sum(COALESCE((refund->>'amount')::bigint, 0)) FILTER (WHERE status IN ('refunded', 'needs_refund') OR refund IS NOT NULL), 0)::bigint,
+				COALESCE(sum(payment_fee) FILTER (WHERE status = 'paid'), 0)::bigint,
 				count(*) FILTER (WHERE status = 'paid' AND LOWER(COALESCE(shipment->>'status', '')) IN ('cancelled', 'canceled', 'failed', 'rejected', 'returned')),
 				COALESCE(sum(COALESCE((refund->>'amount')::bigint, 0)) FILTER (WHERE status = 'paid' AND refund IS NOT NULL), 0)::bigint,
 				COALESCE(sum(COALESCE((shipment->>'provider_fee')::bigint, shipping_cost)) FILTER (WHERE status = 'paid'), 0)::bigint
@@ -518,7 +519,8 @@ func (r *PostgresExperimentRepository) Report(key string, since time.Time) (*mod
 				WHERE experiment_key = $2 AND variant = $3
 			)`, since, key, variant.Key).
 			Scan(&row.Orders, &row.Paid, &row.Expired, &row.Revenue, &row.Subsidy,
-				&row.Refunded, &row.RefundAmount, &row.ShipFailed, &paidRefunds, &costBasis); err != nil {
+				&row.Refunded, &row.RefundAmount, &row.PaymentFee, &row.ShipFailed,
+				&paidRefunds, &costBasis); err != nil {
 			return nil, err
 		}
 		if err := r.pool.QueryRow(ctx, `
@@ -532,7 +534,7 @@ func (r *PostgresExperimentRepository) Report(key string, since time.Time) (*mod
 		}
 		// Fully refunded orders leave revenue (status is no longer paid), while a
 		// partial refund on a still-paid order must reduce CM here.
-		row.CM = row.Revenue - row.COGS - costBasis - paidRefunds
+		row.CM = row.Revenue - row.COGS - costBasis - paidRefunds - row.PaymentFee
 		if row.Paid > 0 {
 			row.AOV = row.Revenue / row.Paid
 		}

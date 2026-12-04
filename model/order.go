@@ -233,15 +233,18 @@ type UserOrder struct {
 	Status    OrderStatus `json:"status"`
 	// Shipping: the courier is chosen by the customer, but the cost is always
 	// recomputed server-side from the shipping provider (never trusted).
-	ShippingCost    int           `json:"shipping_cost"`
-	ShippingSubsidy int           `json:"shipping_subsidy,omitempty"`
-	Courier         string        `json:"courier,omitempty"`
-	CourierService  string        `json:"courier_service,omitempty"`
-	SnapToken       string        `json:"snap_token,omitempty"`
-	PaymentURL      string        `json:"payment_url,omitempty"`
-	Payment         *PaymentInfo  `json:"payment,omitempty"`
-	Shipment        *ShipmentInfo `json:"shipment,omitempty"`
-	Refund          *RefundInfo   `json:"refund,omitempty"`
+	ShippingCost    int `json:"shipping_cost"`
+	ShippingSubsidy int `json:"shipping_subsidy,omitempty"`
+	// PaymentFee is the estimated gateway fee snapshotted at settlement. It is
+	// internal: never serialised to the storefront or admin API.
+	PaymentFee     int           `json:"-"`
+	Courier        string        `json:"courier,omitempty"`
+	CourierService string        `json:"courier_service,omitempty"`
+	SnapToken      string        `json:"snap_token,omitempty"`
+	PaymentURL     string        `json:"payment_url,omitempty"`
+	Payment        *PaymentInfo  `json:"payment,omitempty"`
+	Shipment       *ShipmentInfo `json:"shipment,omitempty"`
+	Refund         *RefundInfo   `json:"refund,omitempty"`
 	// AccessToken is the guest secret that authorises the order page, invoice
 	// and cancel endpoint. It is never returned by read APIs.
 	AccessToken string `json:"-"`

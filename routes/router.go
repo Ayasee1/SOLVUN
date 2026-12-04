@@ -39,7 +39,7 @@ const (
 var BuildVersion = "dev"
 
 // SetupRoutes sets up the routes for the Fiber application
-func SetupRoutes(app *fiber.App, ph *handler.ProductHandler, oh *handler.OrderHandler, sh *handler.ShippingHandler, sc *handler.StoreConfigHandler, ah *handler.AnalyticsHandler, eh *handler.ExperimentHandler, adminAuth *handler.AdminAuthHandler, adminSessions *session.Store, rateLimitEnabled bool) {
+func SetupRoutes(app *fiber.App, ph *handler.ProductHandler, oh *handler.OrderHandler, sh *handler.ShippingHandler, sc *handler.StoreConfigHandler, ah *handler.AnalyticsHandler, eh *handler.ExperimentHandler, pfh *handler.PaymentFeeHandler, adminAuth *handler.AdminAuthHandler, adminSessions *session.Store, rateLimitEnabled bool) {
 	limits := middleware.RateLimits{Enabled: rateLimitEnabled}
 
 	// health check for deploys and uptime probes
@@ -92,6 +92,8 @@ func SetupRoutes(app *fiber.App, ph *handler.ProductHandler, oh *handler.OrderHa
 	admin.Get("/experiments/:key/report", eh.Report)
 	admin.Get("/shipping", sh.GetSettings)
 	admin.Put("/shipping", sh.UpdateSettings)
+	admin.Get("/payment-fees", pfh.Get)
+	admin.Put("/payment-fees", pfh.Update)
 	admin.Get("/orders", oh.GetOrders)
 	admin.Get("/orders/:id", oh.AdminGetOrderByID)
 	admin.Get("/orders/:id/invoice.pdf", oh.AdminInvoice)

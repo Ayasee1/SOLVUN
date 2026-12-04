@@ -358,6 +358,10 @@ export function Experiments() {
                     <span className='text-foreground tabular-nums'>
                       {rupiah.format(variant.subsidy)}
                     </span>
+                    <span>Payment fee</span>
+                    <span className='text-foreground tabular-nums'>
+                      {rupiah.format(variant.payment_fee)}
+                    </span>
                     <span>AOV</span>
                     <span className='text-foreground tabular-nums'>
                       {rupiah.format(variant.aov)}

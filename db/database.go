@@ -122,6 +122,8 @@ ALTER TABLE orders ADD COLUMN IF NOT EXISTS access_token TEXT NOT NULL DEFAULT '
 -- automatic shipment retries: how many provider attempts were made and when
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS shipment_attempts INT NOT NULL DEFAULT 0;
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS shipment_last_attempt_at TIMESTAMPTZ;
+-- Estimated gateway fee captured when the payment settles.
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS payment_fee BIGINT NOT NULL DEFAULT 0;
 -- client_ip backs the unpaid-order limits; it is internal and never serialised.
 -- Older rows predate the column, so backfill them before enforcing the shape
 -- the Go scanner expects (a non-null string).
@@ -149,6 +151,15 @@ CREATE TABLE IF NOT EXISTS shipping_settings (
 	updated_at            TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 INSERT INTO shipping_settings (id) VALUES (1) ON CONFLICT DO NOTHING;
+
+-- Estimated payment-gateway fees. The order keeps a snapshot at settlement, so
+-- changing this schedule never rewrites history.
+CREATE TABLE IF NOT EXISTS payment_fee_settings (
+	id         SMALLINT PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+	rules      JSONB NOT NULL DEFAULT '{}',
+	updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+INSERT INTO payment_fee_settings (id) VALUES (1) ON CONFLICT DO NOTHING;
 
 -- Browser behaviour events for the admin funnel. Money always comes from the
 -- orders table; properties are untrusted display data.

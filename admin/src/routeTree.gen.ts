@@ -29,6 +29,7 @@ import { Route as AuthenticatedProductsIndexRouteImport } from './routes/_authen
 import { Route as AuthenticatedOrdersIndexRouteImport } from './routes/_authenticated/orders/index'
 import { Route as AuthenticatedChatsIndexRouteImport } from './routes/_authenticated/chats/index'
 import { Route as AuthenticatedSettingsShippingRouteImport } from './routes/_authenticated/settings/shipping'
+import { Route as AuthenticatedSettingsPaymentFeesRouteImport } from './routes/_authenticated/settings/payment-fees'
 import { Route as AuthenticatedSettingsNotificationsRouteImport } from './routes/_authenticated/settings/notifications'
 import { Route as AuthenticatedSettingsDisplayRouteImport } from './routes/_authenticated/settings/display'
 import { Route as AuthenticatedSettingsAppearanceRouteImport } from './routes/_authenticated/settings/appearance'
@@ -140,6 +141,12 @@ const AuthenticatedSettingsShippingRoute =
     path: '/shipping',
     getParentRoute: () => AuthenticatedSettingsRouteRoute,
   } as any)
+const AuthenticatedSettingsPaymentFeesRoute =
+  AuthenticatedSettingsPaymentFeesRouteImport.update({
+    id: '/payment-fees',
+    path: '/payment-fees',
+    getParentRoute: () => AuthenticatedSettingsRouteRoute,
+  } as any)
 const AuthenticatedSettingsNotificationsRoute =
   AuthenticatedSettingsNotificationsRouteImport.update({
     id: '/notifications',
@@ -191,6 +198,7 @@ export interface FileRoutesByFullPath {
   '/settings/appearance': typeof AuthenticatedSettingsAppearanceRoute
   '/settings/display': typeof AuthenticatedSettingsDisplayRoute
   '/settings/notifications': typeof AuthenticatedSettingsNotificationsRoute
+  '/settings/payment-fees': typeof AuthenticatedSettingsPaymentFeesRoute
   '/settings/shipping': typeof AuthenticatedSettingsShippingRoute
   '/chats/': typeof AuthenticatedChatsIndexRoute
   '/orders/': typeof AuthenticatedOrdersIndexRoute
@@ -216,6 +224,7 @@ export interface FileRoutesByTo {
   '/settings/appearance': typeof AuthenticatedSettingsAppearanceRoute
   '/settings/display': typeof AuthenticatedSettingsDisplayRoute
   '/settings/notifications': typeof AuthenticatedSettingsNotificationsRoute
+  '/settings/payment-fees': typeof AuthenticatedSettingsPaymentFeesRoute
   '/settings/shipping': typeof AuthenticatedSettingsShippingRoute
   '/chats': typeof AuthenticatedChatsIndexRoute
   '/orders': typeof AuthenticatedOrdersIndexRoute
@@ -244,6 +253,7 @@ export interface FileRoutesById {
   '/_authenticated/settings/appearance': typeof AuthenticatedSettingsAppearanceRoute
   '/_authenticated/settings/display': typeof AuthenticatedSettingsDisplayRoute
   '/_authenticated/settings/notifications': typeof AuthenticatedSettingsNotificationsRoute
+  '/_authenticated/settings/payment-fees': typeof AuthenticatedSettingsPaymentFeesRoute
   '/_authenticated/settings/shipping': typeof AuthenticatedSettingsShippingRoute
   '/_authenticated/chats/': typeof AuthenticatedChatsIndexRoute
   '/_authenticated/orders/': typeof AuthenticatedOrdersIndexRoute
@@ -272,6 +282,7 @@ export interface FileRouteTypes {
     | '/settings/appearance'
     | '/settings/display'
     | '/settings/notifications'
+    | '/settings/payment-fees'
     | '/settings/shipping'
     | '/chats/'
     | '/orders/'
@@ -297,6 +308,7 @@ export interface FileRouteTypes {
     | '/settings/appearance'
     | '/settings/display'
     | '/settings/notifications'
+    | '/settings/payment-fees'
     | '/settings/shipping'
     | '/chats'
     | '/orders'
@@ -324,6 +336,7 @@ export interface FileRouteTypes {
     | '/_authenticated/settings/appearance'
     | '/_authenticated/settings/display'
     | '/_authenticated/settings/notifications'
+    | '/_authenticated/settings/payment-fees'
     | '/_authenticated/settings/shipping'
     | '/_authenticated/chats/'
     | '/_authenticated/orders/'
@@ -487,6 +500,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedSettingsShippingRouteImport
       parentRoute: typeof AuthenticatedSettingsRouteRoute
     }
+    '/_authenticated/settings/payment-fees': {
+      id: '/_authenticated/settings/payment-fees'
+      path: '/payment-fees'
+      fullPath: '/settings/payment-fees'
+      preLoaderRoute: typeof AuthenticatedSettingsPaymentFeesRouteImport
+      parentRoute: typeof AuthenticatedSettingsRouteRoute
+    }
     '/_authenticated/settings/notifications': {
       id: '/_authenticated/settings/notifications'
       path: '/notifications'
@@ -530,6 +550,7 @@ interface AuthenticatedSettingsRouteRouteChildren {
   AuthenticatedSettingsAppearanceRoute: typeof AuthenticatedSettingsAppearanceRoute
   AuthenticatedSettingsDisplayRoute: typeof AuthenticatedSettingsDisplayRoute
   AuthenticatedSettingsNotificationsRoute: typeof AuthenticatedSettingsNotificationsRoute
+  AuthenticatedSettingsPaymentFeesRoute: typeof AuthenticatedSettingsPaymentFeesRoute
   AuthenticatedSettingsShippingRoute: typeof AuthenticatedSettingsShippingRoute
   AuthenticatedSettingsIndexRoute: typeof AuthenticatedSettingsIndexRoute
 }
@@ -541,6 +562,8 @@ const AuthenticatedSettingsRouteRouteChildren: AuthenticatedSettingsRouteRouteCh
     AuthenticatedSettingsDisplayRoute: AuthenticatedSettingsDisplayRoute,
     AuthenticatedSettingsNotificationsRoute:
       AuthenticatedSettingsNotificationsRoute,
+    AuthenticatedSettingsPaymentFeesRoute:
+      AuthenticatedSettingsPaymentFeesRoute,
     AuthenticatedSettingsShippingRoute: AuthenticatedSettingsShippingRoute,
     AuthenticatedSettingsIndexRoute: AuthenticatedSettingsIndexRoute,
   }

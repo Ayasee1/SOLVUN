@@ -1,5 +1,13 @@
 import { Outlet } from '@tanstack/react-router'
-import { Monitor, Bell, Palette, Truck, Wrench, UserCog } from 'lucide-react'
+import {
+  Monitor,
+  Bell,
+  CreditCard,
+  Palette,
+  Truck,
+  Wrench,
+  UserCog,
+} from 'lucide-react'
 import { Separator } from '@/components/ui/separator'
 import { ConfigDrawer } from '@/components/config-drawer'
 import { Header } from '@/components/layout/header'
@@ -39,6 +47,11 @@ const sidebarNavItems = [
     title: 'Shipping',
     href: '/settings/shipping',
     icon: <Truck size={18} />,
+  },
+  {
+    title: 'Payment fees',
+    href: '/settings/payment-fees',
+    icon: <CreditCard size={18} />,
   },
 ]
 

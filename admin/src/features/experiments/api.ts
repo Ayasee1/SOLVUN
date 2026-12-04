@@ -25,6 +25,7 @@ export type VariantReport = {
   revenue: number
   cogs: number
   subsidy: number
+  payment_fee: number
   refunded: number
   refund_amount: number
   shipment_failed: number

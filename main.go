@@ -75,6 +75,7 @@ func main() {
 	var shippingPolicyRepo repository.ShippingSettingsRepository
 	var analyticsRepo repository.AnalyticsRepository
 	var experimentRepo repository.ExperimentRepository
+	var paymentFeeRepo repository.PaymentFeeRepository
 
 	if cfg.DatabaseURL == "" {
 		// no database configured -> in-memory (dev/tests)
@@ -87,6 +88,7 @@ func main() {
 		shippingPolicyRepo = repository.NewMemoryShippingSettingsRepository()
 		analyticsRepo = repository.NewMemoryAnalyticsRepository()
 		experimentRepo = repository.NewMemoryExperimentRepository()
+		paymentFeeRepo = repository.NewMemoryPaymentFeeRepository()
 	} else {
 		pool, err := db.NewPool(ctx, cfg.DatabaseURL)
 		if err != nil {
@@ -118,6 +120,7 @@ func main() {
 		shippingPolicyRepo = repository.NewPostgresShippingSettingsRepository(pool)
 		analyticsRepo = repository.NewPostgresAnalyticsRepository(pool)
 		experimentRepo = repository.NewPostgresExperimentRepository(pool)
+		paymentFeeRepo = repository.NewPostgresPaymentFeeRepository(pool)
 	}
 
 	paymentGateway := payment.NewMidtransGateway(cfg.MidtransServerKey, cfg.MidtransEnv, cfg.MidtransExpiryMinutes, cfg.StoreBaseURL)
@@ -155,6 +158,7 @@ func main() {
 	orderHandler.SetShippingWebhookToken(cfg.BiteshipWebhookToken)
 	orderHandler.SetShippingPolicy(shippingPolicyRepo)
 	orderHandler.SetExperimentRepository(experimentRepo)
+	orderHandler.SetPaymentFeeRepository(paymentFeeRepo)
 	if cfg.ShippingProvider == "biteship" && cfg.BiteshipWebhookToken == "" {
 		log.Println("warning: BITESHIP_WEBHOOK_TOKEN is empty; the shipping webhook accepts any caller")
 	}
@@ -178,6 +182,7 @@ func main() {
 
 	analyticsHandler := handler.NewAnalyticsHandler(analyticsRepo)
 	experimentHandler := handler.NewExperimentHandler(experimentRepo)
+	paymentFeeHandler := handler.NewPaymentFeeHandler(paymentFeeRepo)
 	storeConfigHandler := handler.NewStoreConfigHandler(
 		cfg.MidtransClientKey,
 		cfg.MidtransEnv,
@@ -270,7 +275,7 @@ func main() {
 	}
 
 	// Setup routes
-	routes.SetupRoutes(app, productHandler, orderHandler, shippingHandler, storeConfigHandler, analyticsHandler, experimentHandler, adminAuthHandler, adminSessions, cfg.RateLimitEnabled)
+	routes.SetupRoutes(app, productHandler, orderHandler, shippingHandler, storeConfigHandler, analyticsHandler, experimentHandler, paymentFeeHandler, adminAuthHandler, adminSessions, cfg.RateLimitEnabled)
 
 	// Start the server, then wait for a shutdown signal.
 	go func() {
