@@ -310,7 +310,8 @@ Admin, all requiring a session:
 | `POST` | `/admin/orders/:id/shipment` | create the shipment for a paid order whose provider call failed |
 | `POST` | `/admin/orders/:id/refund` | full refund of a `needs_refund` order through Midtrans |
 | `GET`/`PUT` | `/admin/shipping` | read/update the free-shipping rule |
-| `GET` | `/admin/analytics` | funnel, revenue, AOV, CM, and shipping subsidy |
+| `GET` | `/admin/analytics` | funnel, revenue, AOV, CM, COGS coverage, and shipping subsidy |
+| `GET` | `/admin/analytics/shipping` | shipping economics by courier and zone |
 | `GET`/`POST` | `/admin/experiments` | list/create experiments |
 | `PATCH` | `/admin/experiments/:key` | start/stop/draft an experiment |
 | `GET` | `/admin/experiments/:key/report` | per-variant CM and SRM check |
@@ -409,7 +410,12 @@ The dashboard's **Insights** page shows the last 30 days:
 - unique sessions at product view, add to cart, and checkout start;
 - order and paid counts from the database;
 - revenue, AOV, COGS, contribution margin, shipping paid, subsidy, refunds,
-  provider fee, and provider-fee difference.
+  provider fee, and provider-fee difference;
+- COGS coverage: how many paid order lines actually have a cost price, so a
+  blank HPP cannot silently inflate CM;
+- shipping economics for the last 90 days by courier and by destination zone
+  (first two postal-code digits): paid orders, charged shipping, subsidy,
+  provider fee, net shipping, and how many orders have a recorded fee.
 
 Browser events are pseudonymous (`session_id` from `sessionStorage`), batched
 through `POST /events`, and deduplicated by `idempotency_key`. Names, emails,
@@ -418,7 +424,12 @@ from the orders table; event properties are never trusted for totals.
 
 CM is before payment-gateway fees (not stored yet). If a provider fee is
 missing, CM uses the shipping the customer paid as that order's cost basis, so
-the number is conservative.
+the number is conservative. Refunds on paid orders are subtracted.
+
+`ANALYTICS_RETENTION_DAYS` (default 180) deletes older `analytics_events` and
+`experiment_exposures` once a day. Orders are business records and are never
+deleted by retention. The insights window caps at 90 days, so the default keeps
+every report reproducible.
 
 ## Experiments
 
@@ -432,7 +443,11 @@ The dashboard's **Experiments** page creates server-side A/B/n tests:
 - guardrails sit next to the primary metric: expired unpaid orders, refunds and
   refund amount, failed shipments, and shipping subsidy;
 - a chi-square SRM check flags an exposure split that does not match the
-  configured weights.
+  configured weights;
+- a sample-size guard shows the paid-conversion baseline, the exposures needed
+  per variant for a 10% relative lift (alpha 0.05, power 0.80), and whether the
+  smallest arm has enough data. It is a minimum-viable check, not a
+  significance test on CM per visitor.
 
 The storefront calls `POST /experiments/assign` with its session id and the
 experiment keys, then `POST /experiments/exposure` once the variant is applied.
@@ -524,6 +539,7 @@ All variables are documented in `.env.example`. The most important ones:
 | `TRUST_PROXY` | read client IP from `X-Forwarded-For` (nginx on host) |
 | `RATE_LIMIT_ENABLED` | per-client limits on public endpoints (default `true`) |
 | `MEDIA_DIR` | where uploaded product images live (served at `/media`); empty disables uploads |
+| `ANALYTICS_RETENTION_DAYS` | delete behaviour events and exposures older than this (default 180; 0 keeps them) |
 | `OPS_EMAIL` | recipient for the refund/shipment digest; empty disables it |
 | `OPS_ALERT_INTERVAL_HOURS` | digest interval (default 24) |
 | `OPS_ALERT_GRACE_MINUTES` | ignore paid orders younger than this (default 10) |

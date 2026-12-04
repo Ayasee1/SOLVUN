@@ -318,6 +318,14 @@ export function Experiments() {
                 {report.srm_suspect
                   ? ' · SRM SUSPECT: exposure split does not match the weights'
                   : ' · exposure split looks healthy'}
+                <br />
+                Paid-conversion power: baseline {report.baseline_rate_pct}%,
+                need {report.required_per_variant} per variant for a{' '}
+                {report.mde_relative_pct}% relative lift; smallest arm has{' '}
+                {report.min_exposed}.{' '}
+                {report.enough_data
+                  ? 'Enough data to read.'
+                  : 'Still collecting data.'}
               </CardDescription>
             </CardHeader>
             <CardContent className='grid gap-3 md:grid-cols-2'>

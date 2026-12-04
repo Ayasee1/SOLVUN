@@ -57,4 +57,12 @@ type ExperimentReport struct {
 	Variants   []VariantReport `json:"variants"`
 	ChiSquare  float64         `json:"chi_square"`
 	SRMSuspect bool            `json:"srm_suspect"`
+	// Power check for the paid-conversion guardrail. CM per visitor is the
+	// decision metric; this is the minimum sample needed before reading either
+	// number, not a significance test on CM.
+	BaselineRatePct    int  `json:"baseline_rate_pct"`
+	MdeRelativePct     int  `json:"mde_relative_pct"`
+	RequiredPerVariant int  `json:"required_per_variant"`
+	MinExposed         int  `json:"min_exposed"`
+	EnoughData         bool `json:"enough_data"`
 }

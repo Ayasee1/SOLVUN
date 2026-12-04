@@ -39,6 +39,11 @@ export type ExperimentReport = {
   variants: VariantReport[]
   chi_square: number
   srm_suspect: boolean
+  baseline_rate_pct: number
+  mde_relative_pct: number
+  required_per_variant: number
+  min_exposed: number
+  enough_data: boolean
 }
 
 export function fetchExperiments() {

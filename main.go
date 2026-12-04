@@ -40,6 +40,7 @@ import (
 	// repository
 	"golearn/repository"
 	// routes
+	"golearn/retention"
 	"golearn/routes"
 	// retrier
 	"golearn/retrier"
@@ -198,6 +199,13 @@ func main() {
 		time.Duration(cfg.OrderPendingTTLMinutes)*time.Minute,
 		time.Duration(cfg.OrderSweepIntervalSeconds)*time.Second)
 	go orderSweeper.Run(ctx)
+
+	// Behaviour events and experiment exposures are telemetry; keep them only
+	// for the reporting window so the database does not grow forever.
+	go retention.Run(ctx,
+		time.Duration(cfg.AnalyticsRetentionDays)*24*time.Hour,
+		24*time.Hour,
+		analyticsRepo, experimentRepo)
 
 	// Email a digest of orders that need a human: refunds to issue and paid
 	// orders whose shipment was never created. Silence means everything is fine.

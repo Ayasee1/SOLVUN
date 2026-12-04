@@ -33,6 +33,9 @@ type ExperimentRepository interface {
 	// avoiding a second assignment lookup on hot paths.
 	MarkExposed(key, sessionID, variant, idempotencyKey string) error
 	Report(key string, since time.Time) (*model.ExperimentReport, error)
+	// PurgeExposuresBefore deletes exposure rows older than cutoff. Assignments
+	// are kept because they define the sticky experience for a session.
+	PurgeExposuresBefore(cutoff time.Time) (int64, error)
 }
 
 // pickVariant hashes the experiment key and session id, then picks by weight.
@@ -184,6 +187,30 @@ func (r *MemoryExperimentRepository) Expose(key, sessionID, idempotencyKey strin
 	return variant, nil
 }
 
+func (r *MemoryExperimentRepository) PurgeExposuresBefore(cutoff time.Time) (int64, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	var removed int64
+	for key, variants := range r.exposures {
+		for variant, sessions := range variants {
+			for session, at := range sessions {
+				if at.Before(cutoff) {
+					delete(sessions, session)
+					removed++
+				}
+			}
+			if len(sessions) == 0 {
+				delete(variants, variant)
+			}
+		}
+		if len(variants) == 0 {
+			delete(r.exposures, key)
+		}
+	}
+	return removed, nil
+}
+
 func (r *MemoryExperimentRepository) MarkExposed(key, sessionID, variant, idempotencyKey string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -227,7 +254,53 @@ func (r *MemoryExperimentRepository) Report(key string, since time.Time) (*model
 		})
 	}
 	report.ChiSquare, report.SRMSuspect = srm(experiment.Variants, report.Variants)
+	applyPowerCheck(report)
 	return report, nil
+}
+
+// experimentMdeRelativePct is the smallest paid-conversion lift the test is
+// expected to detect. 10% relative is a realistic planning default for a small
+// store; a smaller MDE needs far more traffic than it has.
+const experimentMdeRelativePct = 10
+
+func applyPowerCheck(report *model.ExperimentReport) {
+	report.MdeRelativePct = experimentMdeRelativePct
+	exposed, paid, minExposed := 0, 0, -1
+	for _, row := range report.Variants {
+		exposed += row.Exposed
+		paid += row.Paid
+		if minExposed == -1 || row.Exposed < minExposed {
+			minExposed = row.Exposed
+		}
+	}
+	report.MinExposed = minExposed
+	if exposed == 0 {
+		return
+	}
+	baseline := float64(paid) / float64(exposed)
+	report.BaselineRatePct = int(math.Round(baseline * 100))
+	if baseline <= 0 || baseline >= 1 {
+		return
+	}
+	target := baseline * (1 + float64(experimentMdeRelativePct)/100)
+	if target > 0.99 {
+		target = 0.99
+	}
+	report.RequiredPerVariant = requiredSamplePerVariant(baseline, target)
+	report.EnoughData = minExposed >= report.RequiredPerVariant
+}
+
+// requiredSamplePerVariant is the two-sided two-proportion sample size at
+// alpha 0.05 and power 0.80 (z values from the normal distribution).
+func requiredSamplePerVariant(p1, p2 float64) int {
+	if p1 <= 0 || p2 <= 0 || p1 >= 1 || p2 >= 1 || p1 == p2 {
+		return 0
+	}
+	const zAlpha = 1.959964
+	const zBeta = 0.841621
+	diff := p2 - p1
+	numerator := math.Pow(zAlpha+zBeta, 2) * (p1*(1-p1) + p2*(1-p2))
+	return int(math.Ceil(numerator / (diff * diff)))
 }
 
 func srm(variants []model.ExperimentVariant, observed []model.VariantReport) (float64, bool) {
@@ -387,6 +460,16 @@ func (r *PostgresExperimentRepository) Expose(key, sessionID, idempotencyKey str
 	return variant, nil
 }
 
+func (r *PostgresExperimentRepository) PurgeExposuresBefore(cutoff time.Time) (int64, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), queryTimeout)
+	defer cancel()
+	tag, err := r.pool.Exec(ctx, `DELETE FROM experiment_exposures WHERE exposed_at < $1`, cutoff)
+	if err != nil {
+		return 0, err
+	}
+	return tag.RowsAffected(), nil
+}
+
 func (r *PostgresExperimentRepository) MarkExposed(key, sessionID, variant, idempotencyKey string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), queryTimeout)
 	defer cancel()
@@ -459,5 +542,6 @@ func (r *PostgresExperimentRepository) Report(key string, since time.Time) (*mod
 		report.Variants = append(report.Variants, row)
 	}
 	report.ChiSquare, report.SRMSuspect = srm(experiment.Variants, report.Variants)
+	applyPowerCheck(report)
 	return report, nil
 }

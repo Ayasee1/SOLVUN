@@ -151,3 +151,82 @@ func TestPostgresExperimentReport(t *testing.T) {
 		t.Fatalf("variant %q missing from report", variant)
 	}
 }
+
+func TestRequiredSamplePerVariant(t *testing.T) {
+	narrow := requiredSamplePerVariant(0.05, 0.055)
+	wide := requiredSamplePerVariant(0.05, 0.06)
+	if narrow <= wide {
+		t.Fatalf("5%% lift needs %d per arm, 20%% lift needs %d; narrow should need more", narrow, wide)
+	}
+	if narrow < 30000 || narrow > 33000 {
+		t.Errorf("sample size for 5%% -> 5.5%% = %d, want about 31000", narrow)
+	}
+	if requiredSamplePerVariant(0, 0.1) != 0 || requiredSamplePerVariant(0.5, 0.5) != 0 {
+		t.Error("degenerate rates must not produce a sample size")
+	}
+}
+
+func TestApplyPowerCheck(t *testing.T) {
+	report := &model.ExperimentReport{
+		Variants: []model.VariantReport{
+			{Key: "control", Exposed: 400, Paid: 20},
+			{Key: "treatment", Exposed: 380, Paid: 24},
+		},
+	}
+	applyPowerCheck(report)
+	if report.BaselineRatePct != 6 {
+		t.Errorf("baseline = %d%%, want 6%%", report.BaselineRatePct)
+	}
+	if report.RequiredPerVariant <= 0 {
+		t.Errorf("required per variant = %d", report.RequiredPerVariant)
+	}
+	if report.MinExposed != 380 {
+		t.Errorf("min exposed = %d, want 380", report.MinExposed)
+	}
+	if report.EnoughData {
+		t.Error("400/380 exposed is not enough for a 10% lift; EnoughData must be false")
+	}
+}
+
+func TestPostgresExperimentPurgeExposures(t *testing.T) {
+	pool, _ := postgresSettleRepo(t)
+	ctx := context.Background()
+	if _, err := pool.Exec(ctx, `TRUNCATE experiment_exposures, experiment_assignments, experiments CASCADE`); err != nil {
+		t.Fatal(err)
+	}
+	repo := NewPostgresExperimentRepository(pool)
+	if _, err := repo.Create(model.Experiment{
+		Key:    "purge-test",
+		Name:   "Purge test",
+		Status: "running",
+		Variants: []model.ExperimentVariant{
+			{Key: "control", Weight: 50},
+			{Key: "treatment", Weight: 50},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.Expose("purge-test", "session-old-1", "purge-1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.Expose("purge-test", "session-old-2", "purge-2"); err != nil {
+		t.Fatal(err)
+	}
+
+	removed, err := repo.PurgeExposuresBefore(time.Now().Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if removed != 2 {
+		t.Fatalf("removed = %d, want 2", removed)
+	}
+	report, err := repo.Report("purge-test", time.Now().Add(-time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range report.Variants {
+		if row.Exposed != 0 {
+			t.Errorf("%s exposed = %d after purge", row.Key, row.Exposed)
+		}
+	}
+}

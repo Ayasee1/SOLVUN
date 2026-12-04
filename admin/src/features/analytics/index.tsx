@@ -7,13 +7,25 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
 import { ConfigDrawer } from '@/components/config-drawer'
 import { Header } from '@/components/layout/header'
 import { Main } from '@/components/layout/main'
 import { ProfileDropdown } from '@/components/profile-dropdown'
 import { Search } from '@/components/search'
 import { ThemeSwitch } from '@/components/theme-switch'
-import { fetchAnalytics } from './api'
+import {
+  fetchAnalytics,
+  fetchShippingEconomics,
+  type ShippingBreakdown,
+} from './api'
 
 const rupiah = new Intl.NumberFormat('id-ID', {
   style: 'currency',
@@ -41,13 +53,92 @@ function Stat({
   )
 }
 
+function BreakdownTable({
+  title,
+  description,
+  rows,
+}: {
+  title: string
+  description: string
+  rows: ShippingBreakdown[]
+}) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{title}</CardTitle>
+        <CardDescription>{description}</CardDescription>
+      </CardHeader>
+      <CardContent>
+        {rows.length === 0 ? (
+          <p className='text-sm text-muted-foreground'>No paid orders yet.</p>
+        ) : (
+          <div className='overflow-hidden rounded-md border'>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Key</TableHead>
+                  <TableHead className='text-right'>Paid</TableHead>
+                  <TableHead className='text-right'>Charged</TableHead>
+                  <TableHead className='text-right'>Subsidy</TableHead>
+                  <TableHead className='text-right'>Provider fee</TableHead>
+                  <TableHead className='text-right'>Net shipping</TableHead>
+                  <TableHead className='text-right'>Fee known</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rows.map((row) => (
+                  <TableRow key={row.key}>
+                    <TableCell className='font-mono text-xs'>
+                      {row.key}
+                    </TableCell>
+                    <TableCell className='text-right tabular-nums'>
+                      {row.paid}
+                    </TableCell>
+                    <TableCell className='text-right tabular-nums'>
+                      {rupiah.format(row.shipping_charged)}
+                    </TableCell>
+                    <TableCell className='text-right tabular-nums'>
+                      {rupiah.format(row.subsidy)}
+                    </TableCell>
+                    <TableCell className='text-right tabular-nums'>
+                      {rupiah.format(row.provider_fee)}
+                    </TableCell>
+                    <TableCell
+                      className={
+                        row.net_shipping < 0
+                          ? 'text-right text-red-600 tabular-nums'
+                          : 'text-right tabular-nums'
+                      }
+                    >
+                      {rupiah.format(row.net_shipping)}
+                    </TableCell>
+                    <TableCell className='text-right tabular-nums'>
+                      {row.fee_orders}/{row.paid}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  )
+}
+
 export function Analytics() {
   const query = useQuery({
     queryKey: ['analytics', 30],
     queryFn: () => queryWithToast(() => fetchAnalytics(30)),
     retry: false,
   })
+  const shippingQuery = useQuery({
+    queryKey: ['analytics', 'shipping', 90],
+    queryFn: () => queryWithToast(() => fetchShippingEconomics(90)),
+    retry: false,
+  })
   const data = query.data
+  const shipping = shippingQuery.data
 
   return (
     <>
@@ -119,6 +210,30 @@ export function Analytics() {
               />
               <Stat label='Refunds' value={rupiah.format(data.refunds)} />
             </div>
+
+            {data.cogs_coverage_pct < 100 ? (
+              <Card className='border-amber-500/50'>
+                <CardHeader>
+                  <CardTitle>Cost price is incomplete</CardTitle>
+                  <CardDescription>
+                    Only {data.priced_lines} of {data.paid_lines} paid order
+                    lines have a HPP ({data.cogs_coverage_pct}%). CM is
+                    overstated until every product is priced.
+                  </CardDescription>
+                </CardHeader>
+              </Card>
+            ) : null}
+
+            <BreakdownTable
+              title='Shipping economics by courier'
+              description='Last 90 days, paid orders. Net shipping is what the customer paid minus the provider cost. Negative is a loss; fee known shows how many orders have a recorded Biteship fee.'
+              rows={shipping?.by_courier ?? []}
+            />
+            <BreakdownTable
+              title='Shipping economics by zone'
+              description='Grouped by the first two digits of the destination postal code. Use this to decide which zones need a tighter subsidy cap.'
+              rows={shipping?.by_zone ?? []}
+            />
 
             <Card>
               <CardHeader>
