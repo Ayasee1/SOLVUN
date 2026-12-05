@@ -175,7 +175,13 @@ export function setLineQty<T extends CartLine>(
 export function syncCartStock<T extends CartLine>(
   items: T[],
   products: StockSnapshot[]
-): { items: T[]; adjusted: number; removed: number; repriced: number } {
+): {
+  items: T[]
+  adjusted: number
+  removed: number
+  repriced: number
+  needsSize: number
+} {
   const snapshotById = new Map(
     products.map((product) => [
       product.id,
@@ -196,6 +202,7 @@ export function syncCartStock<T extends CartLine>(
   let adjusted = 0
   let removed = 0
   let repriced = 0
+  let needsSize = 0
   let changed = false
   const next: T[] = []
 
@@ -213,6 +220,14 @@ export function syncCartStock<T extends CartLine>(
     }
 
     const variantId = line.variant_id ?? 0
+    // A line saved before this product had sizes cannot be fulfilled: the
+    // server requires a variant and there is no honest default. Drop it and let
+    // the customer add the size they actually want.
+    if (variantId === 0 && product.variants.size > 0) {
+      needsSize++
+      changed = true
+      continue
+    }
     let stock = product.stock
     let price = product.price
     let name = product.name
@@ -278,5 +293,11 @@ export function syncCartStock<T extends CartLine>(
     )
   }
 
-  return { items: changed ? next : items, adjusted, removed, repriced }
+  return {
+    items: changed ? next : items,
+    adjusted,
+    removed,
+    repriced,
+    needsSize,
+  }
 }

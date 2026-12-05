@@ -84,6 +84,13 @@ function CartPage() {
         setCatalogLoaded(true)
         const result = syncStock(products.map(toStockSnapshot))
         if (stockNoticeShown.current) return
+        if (result.needsSize > 0) {
+          stockNoticeShown.current = true
+          toast.info(
+            `${result.needsSize} ${result.needsSize === 1 ? 'item needs' : 'items need'} a size again — add it from the product page`
+          )
+          return
+        }
         if (result.removed > 0) {
           stockNoticeShown.current = true
           toast.info(
@@ -225,7 +232,7 @@ function CartPage() {
           <ul className='divide-y'>
             {items.map((item) => (
               <li
-                key={item.product_id}
+                key={`${item.product_id}:${item.variant_id ?? 0}`}
                 className='flex gap-4 p-4 sm:gap-5 sm:p-5'
               >
                 <Link
@@ -333,7 +340,7 @@ function CartPage() {
         <div className='space-y-3 lg:sticky lg:top-24'>
           <OrderSummary
             items={items.map((item) => ({
-              key: item.product_id,
+              key: `${item.product_id}:${item.variant_id ?? 0}`,
               name: item.name,
               price: item.price,
               qty: item.qty,

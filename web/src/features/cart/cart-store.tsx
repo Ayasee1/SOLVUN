@@ -94,6 +94,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       adjusted: result.adjusted,
       removed: result.removed,
       repriced: result.repriced,
+      needsSize: result.needsSize,
     }
   }, [])
 

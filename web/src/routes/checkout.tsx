@@ -521,7 +521,7 @@ function Checkout() {
   }
 
   const summaryItems = items.map((item) => ({
-    key: item.product_id,
+    key: `${item.product_id}:${item.variant_id ?? 0}`,
     name: item.name,
     price: item.price,
     qty: item.qty,
