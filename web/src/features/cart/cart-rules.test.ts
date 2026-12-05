@@ -155,14 +155,13 @@ describe('syncCartStock', () => {
     expect(result.items).toBe(items)
   })
 
-  it('leaves lines alone when the catalogue does not mention them', () => {
+  it('drops a line whose product was deleted from the catalogue', () => {
     const items = [line(9, 0, 1)]
 
     const result = syncCartStock(items, [{ id: 1, stock: 5 }])
 
-    expect(result.items).toBe(items)
-    expect(result.adjusted).toBe(0)
-    expect(result.removed).toBe(0)
+    expect(result.items).toHaveLength(0)
+    expect(result.removed).toBe(1)
   })
 
   it('returns the same array when nothing changed', () => {

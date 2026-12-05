@@ -211,6 +211,10 @@ type createOrderRequest struct {
 	// re-quotes before charging; when the number moved, checkout stops and asks
 	// the customer to pick again instead of silently charging more.
 	QuotedShipping *int `json:"quoted_shipping"`
+	// QuotedSubtotal is the item subtotal the customer saw. Prices and sizes
+	// come from the catalog, but if the total moved the checkout must stop and
+	// show the new cart before charging.
+	QuotedSubtotal *int `json:"quoted_subtotal"`
 }
 
 // create order handler
@@ -304,13 +308,18 @@ func (h *OrderHandler) CreateOrder(c *fiber.Ctx) error {
 		product, err := h.productRepo.FindByID(item.ID)
 		if err != nil {
 			if errors.Is(err, repository.ErrProductNotFound) {
-				return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
-					"error": fmt.Sprintf("Product with id %d not found", item.ID),
-				})
+				// The product was deleted while the cart was open. The browser
+				// reconciles on this code and drops the dead line.
+				return cartChanged(c, "A product in your cart is no longer available. Please review your cart.")
 			}
 			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 				"error": "Failed to load product",
 			})
+		}
+		if !product.IsAvailable {
+			// An admin hid the product while the cart was open. The browser
+			// drops it on cart_changed; the server must never sell it.
+			return cartChanged(c, "A product in your cart is no longer available. Please review your cart.")
 		}
 		if item.Qty <= 0 || item.Qty > maxItemQty {
 			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
@@ -320,15 +329,11 @@ func (h *OrderHandler) CreateOrder(c *fiber.Ctx) error {
 
 		if len(product.Variants) > 0 {
 			if item.VariantID == 0 {
-				return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
-					"error": fmt.Sprintf("Choose a size for %s", product.Name),
-				})
+				return cartChanged(c, "A size is missing from your cart. Please review your cart.")
 			}
 			variant := findProductVariant(product, item.VariantID)
 			if variant == nil {
-				return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
-					"error": fmt.Sprintf("Unknown size for %s", product.Name),
-				})
+				return cartChanged(c, "A size in your cart is no longer available. Please review your cart.")
 			}
 			if !variant.IsAvailable || variant.Stock < item.Qty {
 				return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
@@ -361,6 +366,10 @@ func (h *OrderHandler) CreateOrder(c *fiber.Ctx) error {
 			Quantity:   item.Qty,
 			WeightGram: item.WeightGram,
 		})
+	}
+
+	if req.QuotedSubtotal != nil && *req.QuotedSubtotal != subtotal {
+		return cartChanged(c, "Prices in your cart changed. Please review the new total.")
 	}
 
 	// the courier is the customer's choice, but the cost always comes from the
@@ -514,6 +523,16 @@ func (h *OrderHandler) enforceUnpaidOrderLimits(email, ip string) error {
 		return errTooManyAbandoned
 	}
 	return nil
+}
+
+// cartChanged tells the checkout that the catalog no longer matches what the
+// browser showed. The client refetches the cart and asks the customer to review
+// it instead of charging an amount they never saw.
+func cartChanged(c *fiber.Ctx, message string) error {
+	return c.Status(fiber.StatusConflict).JSON(fiber.Map{
+		"error": message,
+		"code":  "cart_changed",
+	})
 }
 
 // resolveShipping asks the provider for options and returns the one the

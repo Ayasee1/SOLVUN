@@ -3,6 +3,8 @@ package handler_test
 import (
 	"testing"
 
+	"github.com/gofiber/fiber/v2"
+
 	"golearn/model"
 )
 
@@ -59,8 +61,12 @@ func TestCreateOrderRequiresVariantChoice(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	resp, _ := postOrderModel(t, flow.app, validOrder(model.Item{ID: 1, Qty: 1}))
-	if resp.StatusCode != 400 {
-		t.Fatalf("status = %d, want 400", resp.StatusCode)
+	resp, payload := postOrderRaw(t, flow.app, quoteOrderBody("", "", nil))
+	// A line without a size cannot be fulfilled; the browser refreshes the cart.
+	if resp.StatusCode != fiber.StatusConflict {
+		t.Fatalf("status = %d, want 409", resp.StatusCode)
+	}
+	if payload["code"] != "cart_changed" {
+		t.Errorf("code = %v", payload["code"])
 	}
 }

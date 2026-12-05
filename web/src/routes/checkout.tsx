@@ -121,6 +121,7 @@ function Checkout() {
   const [submitting, setSubmitting] = useState(false)
   const [payment, setPayment] = useState<CreatedOrder | null>(null)
   const [storeConfig, setStoreConfig] = useState<StoreConfig | null>(null)
+  const [cartRefresh, setCartRefresh] = useState(0)
   const [ratesRefresh, setRatesRefresh] = useState(0)
   const [turnstileToken, setTurnstileToken] = useState('')
   const [turnstileError, setTurnstileError] = useState(false)
@@ -192,31 +193,59 @@ function Checkout() {
   // typing the whole address.
   useEffect(() => {
     let cancelled = false
-    fetchCartProducts()
-      .then((products) => {
-        if (cancelled) return
-        const result = syncStock(products.map(toStockSnapshot))
-        if (stockNoticeShown.current) return
-        if (result.removed > 0) {
-          stockNoticeShown.current = true
-          toast.info(
-            `${result.removed} ${result.removed === 1 ? 'item' : 'items'} in your bag ${result.removed === 1 ? 'is' : 'are'} no longer available and ${result.removed === 1 ? 'was' : 'were'} removed`
-          )
-        } else if (result.adjusted > 0) {
-          stockNoticeShown.current = true
-          toast.info('Some quantities were reduced to the available stock')
-        } else if (result.repriced > 0) {
-          stockNoticeShown.current = true
-          toast.info('Prices were updated to the current catalogue')
-        }
-      })
-      .catch(() => {
-        // The server still rejects overselling at order creation.
-      })
+
+    function refresh() {
+      fetchCartProducts()
+        .then((products) => {
+          if (cancelled) return
+          const result = syncStock(products.map(toStockSnapshot))
+          if (stockNoticeShown.current) return
+          if (result.needsSize > 0) {
+            stockNoticeShown.current = true
+            toast.info(
+              `${result.needsSize} ${result.needsSize === 1 ? 'item needs' : 'items need'} a size again — add it from the product page`
+            )
+            return
+          }
+          if (result.removed > 0) {
+            stockNoticeShown.current = true
+            toast.info(
+              `${result.removed} ${result.removed === 1 ? 'item' : 'items'} in your bag ${result.removed === 1 ? 'is' : 'are'} no longer available and ${result.removed === 1 ? 'was' : 'were'} removed`
+            )
+          } else if (result.adjusted > 0) {
+            stockNoticeShown.current = true
+            toast.info('Some quantities were reduced to the available stock')
+          } else if (result.repriced > 0) {
+            stockNoticeShown.current = true
+            toast.info('Prices were updated to the current catalogue')
+          }
+        })
+        .catch(() => {
+          // The server still rejects overselling at order creation.
+        })
+    }
+
+    refresh()
+    // Coming back to the tab re-checks the catalogue, so an admin price or
+    // stock change is not discovered only when the customer presses pay.
+    const onFocus = () => {
+      stockNoticeShown.current = false
+      refresh()
+    }
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        stockNoticeShown.current = false
+        refresh()
+      }
+    }
+    window.addEventListener('focus', onFocus)
+    document.addEventListener('visibilitychange', onVisibility)
     return () => {
       cancelled = true
+      window.removeEventListener('focus', onFocus)
+      document.removeEventListener('visibilitychange', onVisibility)
     }
-  }, [syncStock])
+  }, [syncStock, cartRefresh])
 
   function set<K extends keyof Form>(field: K, value: Form[K]) {
     setForm((current) => ({ ...current, [field]: value }))
@@ -452,6 +481,7 @@ function Checkout() {
         })),
         'cf-turnstile-response': turnstileToken,
         analytics_session_id: analyticsSessionID(),
+        quoted_subtotal: subtotal,
       })
 
       track('order_created', {
@@ -465,7 +495,14 @@ function Checkout() {
       setPayment(order)
       await startPayment(order)
     } catch (error) {
-      if (error instanceof ApiError && error.code === 'shipping_changed') {
+      if (error instanceof ApiError && error.code === 'cart_changed') {
+        toast.info(error.message)
+        stockNoticeShown.current = false
+        setCartRefresh((value) => value + 1)
+      } else if (
+        error instanceof ApiError &&
+        error.code === 'shipping_changed'
+      ) {
         // The provider quote moved between showing rates and paying. Throw the
         // stale list away and let the customer pick from the fresh one, so they
         // never pay a shipping price they did not see.

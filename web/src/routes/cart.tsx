@@ -77,38 +77,57 @@ function CartPage() {
   // units that sold out or were hidden in the meantime.
   useEffect(() => {
     let cancelled = false
-    fetchCartProducts()
-      .then((products) => {
-        if (cancelled) return
-        setCatalog(new Map(products.map((product) => [product.id, product])))
-        setCatalogLoaded(true)
-        const result = syncStock(products.map(toStockSnapshot))
-        if (stockNoticeShown.current) return
-        if (result.needsSize > 0) {
-          stockNoticeShown.current = true
-          toast.info(
-            `${result.needsSize} ${result.needsSize === 1 ? 'item needs' : 'items need'} a size again — add it from the product page`
-          )
-          return
-        }
-        if (result.removed > 0) {
-          stockNoticeShown.current = true
-          toast.info(
-            `${result.removed} ${result.removed === 1 ? 'item' : 'items'} in your bag ${result.removed === 1 ? 'is' : 'are'} no longer available and ${result.removed === 1 ? 'was' : 'were'} removed`
-          )
-        } else if (result.adjusted > 0) {
-          stockNoticeShown.current = true
-          toast.info('Some quantities were reduced to the available stock')
-        } else if (result.repriced > 0) {
-          stockNoticeShown.current = true
-          toast.info('Prices were updated to the current catalogue')
-        }
-      })
-      .catch(() => {
-        // Keep the last snapshot; checkout and the server validate again.
-      })
+
+    function refresh() {
+      fetchCartProducts()
+        .then((products) => {
+          if (cancelled) return
+          setCatalog(new Map(products.map((product) => [product.id, product])))
+          setCatalogLoaded(true)
+          const result = syncStock(products.map(toStockSnapshot))
+          if (stockNoticeShown.current) return
+          if (result.needsSize > 0) {
+            stockNoticeShown.current = true
+            toast.info(
+              `${result.needsSize} ${result.needsSize === 1 ? 'item needs' : 'items need'} a size again — add it from the product page`
+            )
+          } else if (result.removed > 0) {
+            stockNoticeShown.current = true
+            toast.info(
+              `${result.removed} ${result.removed === 1 ? 'item' : 'items'} in your bag ${result.removed === 1 ? 'is' : 'are'} no longer available and ${result.removed === 1 ? 'was' : 'were'} removed`
+            )
+          } else if (result.adjusted > 0) {
+            stockNoticeShown.current = true
+            toast.info('Some quantities were reduced to the available stock')
+          } else if (result.repriced > 0) {
+            stockNoticeShown.current = true
+            toast.info('Prices were updated to the current catalogue')
+          }
+        })
+        .catch(() => {
+          // Keep the last snapshot; checkout and the server validate again.
+        })
+    }
+
+    refresh()
+    // The cart stays open while the admin edits products. Re-checking on focus
+    // surfaces a new price or a removed product before the customer pays.
+    const onFocus = () => {
+      stockNoticeShown.current = false
+      refresh()
+    }
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        stockNoticeShown.current = false
+        refresh()
+      }
+    }
+    window.addEventListener('focus', onFocus)
+    document.addEventListener('visibilitychange', onVisibility)
     return () => {
       cancelled = true
+      window.removeEventListener('focus', onFocus)
+      document.removeEventListener('visibilitychange', onVisibility)
     }
   }, [syncStock])
 
