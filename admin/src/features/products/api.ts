@@ -1,5 +1,10 @@
 import { api } from '@/lib/api'
-import type { Product, ProductInput, ProductUpdate } from './data/schema'
+import type {
+  Category,
+  Product,
+  ProductInput,
+  ProductUpdate,
+} from './data/schema'
 
 export function fetchProducts() {
   return api.get<Product[]>('/admin/products')
@@ -18,4 +23,33 @@ export function uploadProductImage(file: File) {
 
 export function updateProduct(id: number, update: ProductUpdate) {
   return api.patch<Product>(`/admin/products/${id}`, update)
+}
+
+export function fetchCategories() {
+  return api.get<Category[]>('/admin/categories')
+}
+
+export function createCategory(input: {
+  name: string
+  slug: string
+  sort_order: number
+}) {
+  return api.post<Category>('/admin/categories', input)
+}
+
+export function updateCategory(
+  id: number,
+  input: { name: string; slug: string; sort_order: number }
+) {
+  return api.patch<Category>(`/admin/categories/${id}`, input)
+}
+
+export function deleteCategory(id: number) {
+  return api.delete<void>(`/admin/categories/${id}`)
+}
+
+export function setCategoryProducts(id: number, productIDs: number[]) {
+  return api.put<void>(`/admin/categories/${id}/products`, {
+    product_ids: productIDs,
+  })
 }

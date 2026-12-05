@@ -1,3 +1,11 @@
+export type Category = {
+  id: number
+  name: string
+  slug: string
+  sort_order: number
+  product_count?: number
+}
+
 export type Product = {
   id: number
   name: string
@@ -8,6 +16,7 @@ export type Product = {
   is_available: boolean
   weight_gram: number
   cost_price?: number
+  categories?: Category[]
   updated_at: string
 }
 
@@ -21,6 +30,7 @@ export type ProductInput = {
   is_available: boolean
   weight_gram: number
   cost_price: number
+  category_ids?: number[]
 }
 
 export type ProductUpdate = Partial<ProductInput>

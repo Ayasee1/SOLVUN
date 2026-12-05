@@ -1,7 +1,8 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ImagePlus, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import {
   Dialog,
   DialogContent,
@@ -14,8 +15,13 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
-import { createProduct, updateProduct, uploadProductImage } from '../api'
-import type { Product } from '../data/schema'
+import {
+  createProduct,
+  fetchCategories,
+  updateProduct,
+  uploadProductImage,
+} from '../api'
+import type { Category, Product } from '../data/schema'
 
 type Props = {
   product: Product | null
@@ -41,10 +47,28 @@ export function ProductFormDialog({ product, onClose, onSaved }: Props) {
   )
   const [available, setAvailable] = useState(product?.is_available ?? true)
   const [images, setImages] = useState<string[]>(product?.images ?? [])
+  const [categories, setCategories] = useState<Category[]>([])
+  const [categoryIDs, setCategoryIDs] = useState<number[]>(
+    product?.categories?.map((category) => category.id) ?? []
+  )
   const [imageURL, setImageURL] = useState('')
   const [uploading, setUploading] = useState(false)
   const [saving, setSaving] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    let active = true
+    fetchCategories()
+      .then((items) => {
+        if (active) setCategories(items)
+      })
+      .catch(() => {
+        // The product can still be saved without categories.
+      })
+    return () => {
+      active = false
+    }
+  }, [])
 
   async function onFiles(files: FileList | null) {
     if (!files?.length) return
@@ -118,6 +142,7 @@ export function ProductFormDialog({ product, onClose, onSaved }: Props) {
       is_available: available,
       weight_gram: parsedWeight,
       cost_price: parsedCost,
+      category_ids: categoryIDs,
     }
 
     setSaving(true)
@@ -160,6 +185,36 @@ export function ProductFormDialog({ product, onClose, onSaved }: Props) {
               onChange={(event) => setName(event.target.value)}
               placeholder='Denim Jacket Type 01'
             />
+          </div>
+
+          <div className='grid gap-2'>
+            <Label>Categories</Label>
+            {categories.length === 0 ? (
+              <p className='text-xs text-muted-foreground'>
+                No categories yet. Create them under Categories.
+              </p>
+            ) : (
+              <div className='grid gap-2 rounded-md border p-3 sm:grid-cols-2'>
+                {categories.map((category) => (
+                  <label
+                    key={category.id}
+                    className='flex items-center gap-2 text-sm'
+                  >
+                    <Checkbox
+                      checked={categoryIDs.includes(category.id)}
+                      onCheckedChange={(checked) =>
+                        setCategoryIDs((current) =>
+                          checked
+                            ? [...current, category.id]
+                            : current.filter((id) => id !== category.id)
+                        )
+                      }
+                    />
+                    {category.name}
+                  </label>
+                ))}
+              </div>
+            )}
           </div>
 
           <div className='grid gap-2'>

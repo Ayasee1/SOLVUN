@@ -3,6 +3,7 @@ package repository
 import (
 	"errors"
 	"fmt"
+	"sort"
 	"sync"
 	"time"
 
@@ -10,9 +11,11 @@ import (
 )
 
 var (
-	ErrProductNotFound = errors.New("product not found")
-	ErrNotEnoughStock  = errors.New("not enough stock")
-	ErrOrderNotFound   = errors.New("order not found")
+	ErrProductNotFound   = errors.New("product not found")
+	ErrNotEnoughStock    = errors.New("not enough stock")
+	ErrOrderNotFound     = errors.New("order not found")
+	ErrCategoryNotFound  = errors.New("category not found")
+	ErrCategorySlugTaken = errors.New("category slug already exists")
 )
 
 // ProductRepository is the data access contract for products.
@@ -24,12 +27,22 @@ type ProductRepository interface {
 	DecreaseStock(requested map[int]int) error
 	ReleaseStock(requested map[int]int) error
 	UpdateProduct(id int, update model.ProductUpdate) (*model.Product, error)
+	ListCategories() ([]model.Category, error)
+	CreateCategory(input model.CategoryInput) (*model.Category, error)
+	UpdateCategory(id int64, input model.CategoryInput) (*model.Category, error)
+	DeleteCategory(id int64) error
+	SetProductCategories(productID int, categoryIDs []int64) error
+	SetCategoryProducts(categoryID int64, productIDs []int) error
 }
 
 // MemoryProductRepository is the in-memory implementation used for dev and tests.
 type MemoryProductRepository struct {
-	mu       sync.RWMutex
-	products []model.Product
+	mu                sync.RWMutex
+	products          []model.Product
+	categories        []model.Category
+	productCategories map[int]map[int64]struct{}
+	categoryProducts  map[int64]map[int]struct{}
+	nextCategoryID    int64
 }
 
 var _ ProductRepository = (*MemoryProductRepository)(nil)
@@ -40,7 +53,11 @@ func NewMemoryProductRepository() *MemoryProductRepository {
 		products = append(products, catalog.Items...)
 	}
 
-	return &MemoryProductRepository{products: products}
+	return &MemoryProductRepository{
+		products:          products,
+		productCategories: make(map[int]map[int64]struct{}),
+		categoryProducts:  make(map[int64]map[int]struct{}),
+	}
 }
 
 func (r *MemoryProductRepository) GetAll() ([]model.Product, error) {
@@ -49,6 +66,9 @@ func (r *MemoryProductRepository) GetAll() ([]model.Product, error) {
 
 	out := make([]model.Product, len(r.products))
 	copy(out, r.products)
+	for i := range out {
+		r.attachCategoriesLocked(&out[i])
+	}
 	return out, nil
 }
 
@@ -59,6 +79,7 @@ func (r *MemoryProductRepository) FindByID(id int) (*model.Product, error) {
 	for i := range r.products {
 		if r.products[i].ID == id {
 			product := r.products[i]
+			r.attachCategoriesLocked(&product)
 			return &product, nil
 		}
 	}
@@ -96,8 +117,15 @@ func (r *MemoryProductRepository) Create(input model.ProductInput) (*model.Produ
 		UpdatedAt:   time.Now(),
 	}
 	r.products = append(r.products, product)
+	if input.CategoryIDs != nil {
+		if err := r.setProductCategoriesLocked(product.ID, input.CategoryIDs); err != nil {
+			r.products = r.products[:len(r.products)-1]
+			return nil, err
+		}
+	}
 
 	result := product
+	r.attachCategoriesLocked(&result)
 	return &result, nil
 }
 
@@ -110,6 +138,11 @@ func (r *MemoryProductRepository) Delete(id int) (model.Product, error) {
 		if r.products[i].ID == id {
 			product := r.products[i]
 			r.products = append(r.products[:i], r.products[i+1:]...)
+			delete(r.productCategories, id)
+			for _, set := range r.categoryProducts {
+				delete(set, id)
+			}
+			r.attachCategoriesLocked(&product)
 			return product, nil
 		}
 	}
@@ -197,10 +230,189 @@ func (r *MemoryProductRepository) UpdateProduct(id int, update model.ProductUpda
 	if update.IsAvailable != nil {
 		product.IsAvailable = *update.IsAvailable
 	}
+	if update.CategoryIDs != nil {
+		if err := r.setProductCategoriesLocked(id, *update.CategoryIDs); err != nil {
+			return nil, err
+		}
+	}
 	product.UpdatedAt = time.Now()
 
 	result := *product
+	r.attachCategoriesLocked(&result)
 	return &result, nil
+}
+
+func (r *MemoryProductRepository) ListCategories() ([]model.Category, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	out := make([]model.Category, len(r.categories))
+	copy(out, r.categories)
+	for i := range out {
+		out[i].ProductCount = len(r.categoryProducts[out[i].ID])
+	}
+	sortCategories(out)
+	return out, nil
+}
+
+func (r *MemoryProductRepository) CreateCategory(input model.CategoryInput) (*model.Category, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, category := range r.categories {
+		if category.Slug == input.Slug {
+			return nil, ErrCategorySlugTaken
+		}
+	}
+	r.nextCategoryID++
+	now := time.Now().UTC()
+	category := model.Category{
+		ID: r.nextCategoryID, Name: input.Name, Slug: input.Slug,
+		SortOrder: input.SortOrder, CreatedAt: now, UpdatedAt: now,
+	}
+	r.categories = append(r.categories, category)
+	return &category, nil
+}
+
+func (r *MemoryProductRepository) UpdateCategory(id int64, input model.CategoryInput) (*model.Category, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for i := range r.categories {
+		if r.categories[i].ID != id {
+			continue
+		}
+		for _, category := range r.categories {
+			if category.ID != id && category.Slug == input.Slug {
+				return nil, ErrCategorySlugTaken
+			}
+		}
+		r.categories[i].Name = input.Name
+		r.categories[i].Slug = input.Slug
+		r.categories[i].SortOrder = input.SortOrder
+		r.categories[i].UpdatedAt = time.Now().UTC()
+		result := r.categories[i]
+		result.ProductCount = len(r.categoryProducts[id])
+		return &result, nil
+	}
+	return nil, ErrCategoryNotFound
+}
+
+func (r *MemoryProductRepository) DeleteCategory(id int64) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for i := range r.categories {
+		if r.categories[i].ID != id {
+			continue
+		}
+		r.categories = append(r.categories[:i], r.categories[i+1:]...)
+		for _, set := range r.productCategories {
+			delete(set, id)
+		}
+		delete(r.categoryProducts, id)
+		return nil
+	}
+	return ErrCategoryNotFound
+}
+
+func (r *MemoryProductRepository) SetProductCategories(productID int, categoryIDs []int64) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.setProductCategoriesLocked(productID, categoryIDs)
+}
+
+func (r *MemoryProductRepository) SetCategoryProducts(categoryID int64, productIDs []int) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !r.hasCategoryLocked(categoryID) {
+		return ErrCategoryNotFound
+	}
+	seen := make(map[int]struct{}, len(productIDs))
+	for _, productID := range productIDs {
+		if r.findByIDLocked(productID) == nil {
+			return fmt.Errorf("%w for id %d", ErrProductNotFound, productID)
+		}
+		seen[productID] = struct{}{}
+	}
+	for productID, set := range r.productCategories {
+		delete(set, categoryID)
+		if len(set) == 0 {
+			delete(r.productCategories, productID)
+		}
+	}
+	r.categoryProducts[categoryID] = make(map[int]struct{}, len(seen))
+	for productID := range seen {
+		if r.productCategories[productID] == nil {
+			r.productCategories[productID] = make(map[int64]struct{})
+		}
+		r.productCategories[productID][categoryID] = struct{}{}
+		r.categoryProducts[categoryID][productID] = struct{}{}
+	}
+	return nil
+}
+
+func (r *MemoryProductRepository) setProductCategoriesLocked(productID int, categoryIDs []int64) error {
+	if r.findByIDLocked(productID) == nil {
+		return fmt.Errorf("%w for id %d", ErrProductNotFound, productID)
+	}
+	seen := make(map[int64]struct{}, len(categoryIDs))
+	for _, categoryID := range categoryIDs {
+		if !r.hasCategoryLocked(categoryID) {
+			return fmt.Errorf("%w for id %d", ErrCategoryNotFound, categoryID)
+		}
+		seen[categoryID] = struct{}{}
+	}
+	// Remove the product from every category first, then rebuild both indexes.
+	for _, set := range r.categoryProducts {
+		delete(set, productID)
+	}
+	if len(seen) == 0 {
+		delete(r.productCategories, productID)
+		return nil
+	}
+	r.productCategories[productID] = seen
+	for categoryID := range seen {
+		if r.categoryProducts[categoryID] == nil {
+			r.categoryProducts[categoryID] = make(map[int]struct{})
+		}
+		r.categoryProducts[categoryID][productID] = struct{}{}
+	}
+	return nil
+}
+
+func (r *MemoryProductRepository) hasCategoryLocked(id int64) bool {
+	for _, category := range r.categories {
+		if category.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *MemoryProductRepository) attachCategoriesLocked(product *model.Product) {
+	set := r.productCategories[product.ID]
+	if len(set) == 0 {
+		product.Categories = nil
+		return
+	}
+	byID := make(map[int64]model.Category, len(r.categories))
+	for _, category := range r.categories {
+		byID[category.ID] = category
+	}
+	categories := make([]model.Category, 0, len(set))
+	for categoryID := range set {
+		if category, ok := byID[categoryID]; ok {
+			categories = append(categories, category)
+		}
+	}
+	sortCategories(categories)
+	product.Categories = categories
+}
+
+func sortCategories(categories []model.Category) {
+	sort.SliceStable(categories, func(i, j int) bool {
+		if categories[i].SortOrder != categories[j].SortOrder {
+			return categories[i].SortOrder < categories[j].SortOrder
+		}
+		return categories[i].Name < categories[j].Name
+	})
 }
 
 // findByIDLocked must only be called while holding r.mu.

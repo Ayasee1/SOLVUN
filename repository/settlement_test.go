@@ -159,7 +159,7 @@ func postgresSettleRepo(t *testing.T) (*pgxpool.Pool, *PostgresOrderRepository) 
 	if err := db.Migrate(context.Background(), pool); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
-	if _, err := pool.Exec(context.Background(), `TRUNCATE orders, products`); err != nil {
+	if _, err := pool.Exec(context.Background(), `TRUNCATE orders, product_categories, products, categories RESTART IDENTITY`); err != nil {
 		t.Fatalf("truncate: %v", err)
 	}
 	if _, err := pool.Exec(context.Background(), `

@@ -52,12 +52,16 @@ func (h *ProductHandler) GetProducts(c *fiber.Ctx) error {
 	}
 
 	needle := strings.ToLower(name)
+	categorySlug := strings.ToLower(strings.TrimSpace(c.Query("category")))
 	var products []model.Product
 	for _, product := range all {
 		// Sold-out pieces stay in the catalogue so the shop can show them with
 		// a "Sold out" badge. Only a product an admin hid while it still has
 		// stock is left out of the public list.
 		if !includeUnavailable && !product.IsAvailable && product.Stock > 0 {
+			continue
+		}
+		if categorySlug != "" && !hasCategory(product, categorySlug) {
 			continue
 		}
 		if needle == "" || strings.Contains(strings.ToLower(product.Name), needle) {
@@ -109,6 +113,15 @@ func (h *ProductHandler) GetProductByID(c *fiber.Ctx) error {
 	return c.JSON(publicProduct(*product))
 }
 
+func hasCategory(product model.Product, slug string) bool {
+	for _, category := range product.Categories {
+		if category.Slug == slug {
+			return true
+		}
+	}
+	return false
+}
+
 // publicProduct strips admin-only cost data before a storefront response.
 func publicProduct(product model.Product) model.Product {
 	product.CostPrice = 0
@@ -150,6 +163,11 @@ func (h *ProductHandler) CreateProduct(c *fiber.Ctx) error {
 
 	product, err := h.repo.Create(input)
 	if err != nil {
+		if errors.Is(err, repository.ErrCategoryNotFound) {
+			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+				"error": "Unknown category",
+			})
+		}
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 			"error": "Failed to create product",
 		})

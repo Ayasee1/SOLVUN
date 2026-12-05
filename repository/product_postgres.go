@@ -46,16 +46,39 @@ func (r *PostgresProductRepository) GetAll() ([]model.Product, error) {
 		}
 		products = append(products, *product)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 
-	return products, rows.Err()
+	ids := make([]int64, len(products))
+	for i := range products {
+		ids[i] = int64(products[i].ID)
+	}
+	byProduct, err := r.loadCategories(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	for i := range products {
+		products[i].Categories = byProduct[int64(products[i].ID)]
+	}
+	return products, nil
 }
 
 func (r *PostgresProductRepository) FindByID(id int) (*model.Product, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), queryTimeout)
 	defer cancel()
 
-	return scanProduct(r.pool.QueryRow(ctx,
+	product, err := scanProduct(r.pool.QueryRow(ctx,
 		`SELECT `+productColumns+` FROM products WHERE id = $1`, id))
+	if err != nil {
+		return nil, err
+	}
+	byProduct, err := r.loadCategories(ctx, []int64{int64(id)})
+	if err != nil {
+		return nil, err
+	}
+	product.Categories = byProduct[int64(id)]
+	return product, nil
 }
 
 // Create inserts a product and lets the database assign the id.
@@ -73,11 +96,21 @@ func (r *PostgresProductRepository) Create(input model.ProductInput) (*model.Pro
 		available = *input.IsAvailable
 	}
 
-	return scanProduct(r.pool.QueryRow(ctx, `
+	product, err := scanProduct(r.pool.QueryRow(ctx, `
 		INSERT INTO products (name, description, images, price, stock, is_available, weight_gram, cost_price)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 		RETURNING `+productColumns,
 		input.Name, input.Description, images, input.Price, input.Stock, available, input.WeightGram, input.CostPrice))
+	if err != nil {
+		return nil, err
+	}
+	if input.CategoryIDs != nil {
+		if err := r.SetProductCategories(product.ID, input.CategoryIDs); err != nil {
+			return nil, err
+		}
+		return r.FindByID(product.ID)
+	}
+	return product, nil
 }
 
 func (r *PostgresProductRepository) Delete(id int) (model.Product, error) {
@@ -162,7 +195,7 @@ func (r *PostgresProductRepository) UpdateProduct(id int, update model.ProductUp
 		images = encoded
 	}
 
-	return scanProduct(r.pool.QueryRow(ctx, `
+	product, err := scanProduct(r.pool.QueryRow(ctx, `
 		UPDATE products SET
 			name = COALESCE($2, name),
 			description = COALESCE($3, description),
@@ -176,6 +209,16 @@ func (r *PostgresProductRepository) UpdateProduct(id int, update model.ProductUp
 		WHERE id = $1
 		RETURNING `+productColumns,
 		id, update.Name, update.Description, images, update.Price, update.Stock, update.IsAvailable, update.WeightGram, update.CostPrice))
+	if err != nil {
+		return nil, err
+	}
+	if update.CategoryIDs != nil {
+		if err := r.SetProductCategories(id, *update.CategoryIDs); err != nil {
+			return nil, err
+		}
+		return r.FindByID(id)
+	}
+	return product, nil
 }
 
 // scanProduct works for both pgx.Row and pgx.Rows.

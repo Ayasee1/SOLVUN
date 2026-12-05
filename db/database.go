@@ -92,6 +92,25 @@ ALTER TABLE products ADD COLUMN IF NOT EXISTS weight_gram BIGINT NOT NULL DEFAUL
 -- It is never returned by the public storefront API.
 ALTER TABLE products ADD COLUMN IF NOT EXISTS cost_price BIGINT NOT NULL DEFAULT 0;
 
+-- Many-to-many categories: a product can sit in Parfum, Best Seller and Gift
+-- at the same time. The storefront filter and future shipping conditions use
+-- the same rows.
+CREATE TABLE IF NOT EXISTS categories (
+	id         BIGSERIAL PRIMARY KEY,
+	name       TEXT NOT NULL,
+	slug       TEXT NOT NULL UNIQUE,
+	sort_order INT NOT NULL DEFAULT 0,
+	created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+	updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS product_categories (
+	product_id  BIGINT NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+	category_id BIGINT NOT NULL REFERENCES categories(id) ON DELETE CASCADE,
+	PRIMARY KEY (product_id, category_id)
+);
+CREATE INDEX IF NOT EXISTS product_categories_category_idx
+	ON product_categories (category_id);
+
 CREATE TABLE IF NOT EXISTS orders (
 	id          UUID PRIMARY KEY,
 	username    TEXT        NOT NULL,
