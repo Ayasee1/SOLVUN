@@ -63,10 +63,11 @@ const (
 	abandonedWindow      = 24 * time.Hour
 )
 
-// errShippingUnavailable is returned when the requested courier/service is not
-// offered by the provider for this destination.
+// errShippingChanged means the customer picked from a quote that no longer
+// matches: the service vanished or its price moved, so the checkout must show
+// fresh rates instead of charging a number the customer never saw.
 var (
-	errShippingUnavailable   = errors.New("shipping option is not available")
+	errShippingChanged       = errors.New("shipping quote changed")
 	errPaymentAmountMismatch = errors.New("payment amount mismatch")
 	errTooManyPendingOrders  = errors.New("You already have unpaid orders. Complete or cancel them before starting a new checkout.")
 	errTooManyAbandoned      = errors.New("Too many unpaid orders from this customer. Please try again later or contact support.")
@@ -206,6 +207,10 @@ type createOrderRequest struct {
 	// TurnstileToken is the cf-turnstile-response value from the widget.
 	TurnstileToken     string `json:"cf-turnstile-response"`
 	AnalyticsSessionID string `json:"analytics_session_id"`
+	// QuotedShipping is the final shipping price the customer saw. The server
+	// re-quotes before charging; when the number moved, checkout stops and asks
+	// the customer to pick again instead of silently charging more.
+	QuotedShipping *int `json:"quoted_shipping"`
 }
 
 // create order handler
@@ -369,9 +374,10 @@ func (h *OrderHandler) CreateOrder(c *fiber.Ctx) error {
 		}
 		rate, err := h.resolveShipping(order.Address, cart, shipmentItems, req.Courier, req.CourierService, order.AnalyticsSessionID)
 		if err != nil {
-			if errors.Is(err, errShippingUnavailable) {
-				return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
-					"error": err.Error(),
+			if errors.Is(err, errShippingChanged) {
+				return c.Status(fiber.StatusConflict).JSON(fiber.Map{
+					"error": "Shipping options changed. Please choose a courier again.",
+					"code":  "shipping_changed",
 				})
 			}
 			log.Printf("shipping lookup failed for %s: %v", order.Address.ZipCode, err)
@@ -380,6 +386,12 @@ func (h *OrderHandler) CreateOrder(c *fiber.Ctx) error {
 			})
 		}
 
+		if req.QuotedShipping != nil && *req.QuotedShipping != rate.FinalPrice {
+			return c.Status(fiber.StatusConflict).JSON(fiber.Map{
+				"error": "Shipping options changed. Please choose a courier again.",
+				"code":  "shipping_changed",
+			})
+		}
 		order.Courier = rate.Courier
 		order.CourierService = rate.Service
 		order.ShippingCost = rate.FinalPrice
@@ -505,7 +517,8 @@ func (h *OrderHandler) enforceUnpaidOrderLimits(email, ip string) error {
 }
 
 // resolveShipping asks the provider for options and returns the one the
-// customer picked, or errShippingUnavailable when it is not offered.
+// customer picked, or errShippingChanged when the fresh quote no longer offers
+// it. The caller compares the price with what the customer saw.
 func (h *OrderHandler) resolveShipping(address model.Address, cart shipping.Cart, items []shipping.ShipmentItem, courier, service, sessionID string) (shipping.Rate, error) {
 	rates, err := h.shipping.Rates(shipping.RateRequest{
 		DestinationPostalCode: address.ZipCode,
@@ -528,7 +541,7 @@ func (h *OrderHandler) resolveShipping(address model.Address, cart shipping.Cart
 		}
 	}
 
-	return shipping.Rate{}, fmt.Errorf("%w: %s/%s", errShippingUnavailable, courier, service)
+	return shipping.Rate{}, fmt.Errorf("%w: %s/%s", errShippingChanged, courier, service)
 }
 
 // Notification is the Midtrans webhook. Midtrans always re-checks the real

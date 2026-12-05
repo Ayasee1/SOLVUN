@@ -773,8 +773,10 @@ func TestCreateOrderRejectsUnknownShipping(t *testing.T) {
 	order.CourierService = "same-day"
 
 	resp, _ := postOrderModel(t, app, order)
-	if resp.StatusCode != fiber.StatusBadRequest {
-		t.Fatalf("status = %d, want 400", resp.StatusCode)
+	// A courier the fresh quote no longer offers makes the customer pick again
+	// instead of silently switching them to another service.
+	if resp.StatusCode != fiber.StatusConflict {
+		t.Fatalf("status = %d, want 409", resp.StatusCode)
 	}
 }
 

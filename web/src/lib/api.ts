@@ -1,10 +1,13 @@
 export class ApiError extends Error {
   status: number
+  // code is the machine-readable reason the server returned, when it sends one.
+  code?: string
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, code?: string) {
     super(message)
     this.name = 'ApiError'
     this.status = status
+    this.code = code
   }
 }
 
@@ -16,13 +19,15 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
   if (!res.ok) {
     let message = res.statusText
+    let code: string | undefined
     try {
       const body = await res.json()
       if (body?.error) message = body.error
+      if (typeof body?.code === 'string') code = body.code
     } catch {
       // no JSON body
     }
-    throw new ApiError(res.status, message)
+    throw new ApiError(res.status, message, code)
   }
 
   if (res.status === 204) return undefined as T

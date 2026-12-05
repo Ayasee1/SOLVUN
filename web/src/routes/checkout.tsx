@@ -121,6 +121,7 @@ function Checkout() {
   const [submitting, setSubmitting] = useState(false)
   const [payment, setPayment] = useState<CreatedOrder | null>(null)
   const [storeConfig, setStoreConfig] = useState<StoreConfig | null>(null)
+  const [ratesRefresh, setRatesRefresh] = useState(0)
   const [turnstileToken, setTurnstileToken] = useState('')
   const [turnstileError, setTurnstileError] = useState(false)
   const [turnstileRetry, setTurnstileRetry] = useState(0)
@@ -287,7 +288,7 @@ function Checkout() {
     return () => {
       cancelled = true
     }
-  }, [form.zip, pin?.lat, pin?.lon, items])
+  }, [form.zip, pin?.lat, pin?.lon, items, ratesRefresh])
 
   // applyPlace merges a reverse-geocoded pin into the form. The explicit
   // "Fill address from pin" action always replaces resolved fields, and reports
@@ -443,6 +444,7 @@ function Checkout() {
         },
         courier: selectedRate!.courier,
         courier_service: selectedRate!.service,
+        quoted_shipping: selectedRate!.final_price ?? selectedRate!.price,
         order_item: items.map((item) => ({
           id: item.product_id,
           variant_id: item.variant_id,
@@ -463,11 +465,20 @@ function Checkout() {
       setPayment(order)
       await startPayment(order)
     } catch (error) {
-      toast.error(
-        error instanceof ApiError
-          ? error.message
-          : 'Could not create the order, please try again'
-      )
+      if (error instanceof ApiError && error.code === 'shipping_changed') {
+        // The provider quote moved between showing rates and paying. Throw the
+        // stale list away and let the customer pick from the fresh one, so they
+        // never pay a shipping price they did not see.
+        toast.info(error.message)
+        setSelected('')
+        setRatesRefresh((value) => value + 1)
+      } else {
+        toast.error(
+          error instanceof ApiError
+            ? error.message
+            : 'Could not create the order, please try again'
+        )
+      }
       setTurnstileToken('')
       turnstileRef.current?.reset()
       setSubmitting(false)
