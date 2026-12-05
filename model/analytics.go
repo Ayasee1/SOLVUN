@@ -129,3 +129,41 @@ type ShippingCostModel struct {
 	Days    int                  `json:"days"`
 	Buckets []ShippingCostBucket `json:"buckets"`
 }
+
+// VariantPerformance is one size/volume of a product across paid orders. The
+// variant id and name are the snapshot taken at checkout, so a variant that was
+// renamed or deleted still reports its historical sales.
+type VariantPerformance struct {
+	VariantID   int64  `json:"variant_id"`
+	VariantName string `json:"variant_name"`
+	Units       int    `json:"units"`
+	Revenue     int    `json:"revenue"`
+	COGS        int    `json:"cogs"`
+	GrossMargin int    `json:"gross_margin"`
+	Orders      int    `json:"orders"`
+	PaidLines   int    `json:"paid_lines"`
+	PricedLines int    `json:"priced_lines"`
+}
+
+// ProductPerformance rolls a product's paid lines up by size. GrossMargin is
+// revenue minus HPP only: shipping and gateway fees are order-level costs and
+// are not allocated per line, so this must not be presented as CM.
+type ProductPerformance struct {
+	ProductID   int                  `json:"product_id"`
+	Name        string               `json:"name"`
+	Units       int                  `json:"units"`
+	Revenue     int                  `json:"revenue"`
+	COGS        int                  `json:"cogs"`
+	GrossMargin int                  `json:"gross_margin"`
+	Orders      int                  `json:"orders"`
+	PaidLines   int                  `json:"paid_lines"`
+	PricedLines int                  `json:"priced_lines"`
+	Variants    []VariantPerformance `json:"variants"`
+}
+
+// ProductPerformanceReport is the admin read model for "which size sells".
+// Products are ordered by revenue; variants inside each product likewise.
+type ProductPerformanceReport struct {
+	Days     int                  `json:"days"`
+	Products []ProductPerformance `json:"products"`
+}

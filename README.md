@@ -320,6 +320,7 @@ Admin, all requiring a session:
 | `GET` | `/admin/analytics` | funnel, revenue, AOV, CM, COGS coverage, and shipping subsidy |
 | `GET` | `/admin/analytics/shipping` | shipping economics by courier and zone |
 | `GET` | `/admin/analytics/shipping-model` | expected provider cost by zone and weight band |
+| `GET` | `/admin/analytics/products` | paid sales by product and by size, with HPP coverage |
 | `GET`/`POST` | `/admin/experiments` | list/create experiments |
 | `PATCH` | `/admin/experiments/:key` | start/stop/draft an experiment |
 | `GET` | `/admin/experiments/:key/report` | per-variant CM and SRM check |
@@ -467,7 +468,12 @@ The dashboard's **Insights** page shows the last 30 days:
   paid conversion, subsidy as a share of revenue, and refunded orders;
 - an expected-cost shadow model by zone and weight band: observed provider cost
   p50/p90, charged shipping, subsidy, net, and a conservative suggested subsidy
-  cap. It never changes checkout prices by itself.
+  cap. It never changes checkout prices by itself;
+- paid sales by product and by size: units, revenue, HPP, gross margin, orders,
+  and HPP coverage, grouped from the price/cost snapshot saved on each order. It
+  uses the size name recorded at checkout, so renaming or deleting a variant
+  does not rewrite history. Shipping and gateway fees stay at order level and
+  are never allocated per line.
 
 Browser events are pseudonymous (`session_id` from `sessionStorage`), batched
 through `POST /events`, and deduplicated by `idempotency_key`. Names, emails,

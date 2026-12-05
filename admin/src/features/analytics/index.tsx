@@ -22,11 +22,13 @@ import { Search } from '@/components/search'
 import { ThemeSwitch } from '@/components/theme-switch'
 import {
   fetchAnalytics,
+  fetchProductPerformance,
   fetchShippingCostModel,
   fetchShippingEconomics,
   type ShippingBreakdown,
   type ShippingCostBucket,
 } from './api'
+import { ProductPerformanceTable } from './product-table'
 
 const rupiah = new Intl.NumberFormat('id-ID', {
   style: 'currency',
@@ -248,9 +250,15 @@ export function Analytics() {
     queryFn: () => queryWithToast(() => fetchShippingCostModel(365)),
     retry: false,
   })
+  const productsQuery = useQuery({
+    queryKey: ['analytics', 'products', 90],
+    queryFn: () => queryWithToast(() => fetchProductPerformance(90)),
+    retry: false,
+  })
   const data = query.data
   const shipping = shippingQuery.data
   const model = modelQuery.data
+  const products = productsQuery.data?.products ?? []
 
   const shippingRows =
     shippingMode === 'courier'
@@ -517,6 +525,20 @@ export function Analytics() {
               </div>
               <div className='mt-4'>
                 <ShippingTable rows={shippingRows} mode={shippingMode} />
+              </div>
+            </section>
+
+            <section>
+              <div>
+                <h2 className='text-base font-medium'>What sells</h2>
+                <p className='mt-1 text-sm text-muted-foreground'>
+                  Last 90 days by product and size, using the price and HPP
+                  snapshotted on each order. Gross margin excludes shipping and
+                  gateway fees, which are order-level.
+                </p>
+              </div>
+              <div className='mt-4'>
+                <ProductPerformanceTable products={products} />
               </div>
             </section>
 
