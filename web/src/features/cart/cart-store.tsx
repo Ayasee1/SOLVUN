@@ -1,7 +1,5 @@
 import {
-  createContext,
   useCallback,
-  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -15,47 +13,16 @@ import {
   syncCartStock,
   type StockSnapshot,
 } from './cart-rules'
+import {
+  CartContext,
+  type AddResult,
+  type CartItem,
+  type CartValue,
+  type StockSyncResult,
+} from './cart-context'
 import { track } from '@/lib/analytics'
 
-export type CartItem = {
-  product_id: number
-  variant_id?: number
-  variant_name?: string
-  name: string
-  price: number
-  qty: number
-  weight_gram: number
-  image?: string
-  // stock is the snapshot the cart may fill up to; the server still reserves
-  // the real stock when the order is created.
-  stock: number
-}
-
-export type AddResult = {
-  added: number
-  inCart: number
-  stock: number
-}
-
-export type StockSyncResult = {
-  adjusted: number
-  removed: number
-  repriced: number
-}
-
-type CartValue = {
-  items: CartItem[]
-  count: number
-  subtotal: number
-  add: (item: Omit<CartItem, 'qty'>, qty?: number) => AddResult
-  setQty: (productId: number, variantId: number, qty: number) => void
-  syncStock: (products: StockSnapshot[]) => StockSyncResult
-  remove: (productId: number, variantId: number) => void
-  clear: () => void
-}
-
 const STORAGE_KEY = 'golearn.cart'
-const CartContext = createContext<CartValue | null>(null)
 
 function readStoredItems(): CartItem[] {
   try {
@@ -157,12 +124,4 @@ export function CartProvider({ children }: { children: ReactNode }) {
   )
 
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>
-}
-
-export function useCart() {
-  const context = useContext(CartContext)
-  if (!context) {
-    throw new Error('useCart must be used inside CartProvider')
-  }
-  return context
 }

@@ -3,7 +3,7 @@ import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import { ArrowUpRight, ImageIcon, Plus } from 'lucide-react'
 import { toast } from 'sonner'
 import { Skeleton } from '@/components/ui/skeleton'
-import { useCart } from '@/features/cart/cart-store'
+import { useCart } from '@/features/cart/cart-context'
 import { fetchCategories, fetchProducts, type Category, type Product } from '@/lib/api'
 import { formatRupiah } from '@/lib/format'
 
