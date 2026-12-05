@@ -125,6 +125,9 @@ func hasCategory(product model.Product, slug string) bool {
 // publicProduct strips admin-only cost data before a storefront response.
 func publicProduct(product model.Product) model.Product {
 	product.CostPrice = 0
+	for i := range product.Variants {
+		product.Variants[i].CostPrice = 0
+	}
 	return product
 }
 

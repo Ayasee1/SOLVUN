@@ -421,7 +421,7 @@ func (r *PostgresOrderRepository) TransitionStatusWithRefund(id uuid.UUID, from,
 	return current, false, nil
 }
 
-func (r *PostgresOrderRepository) SettlePaid(id uuid.UUID, from model.OrderStatus, info model.PaymentInfo, stock map[int]int, reserveStock bool) (*model.UserOrder, SettleOutcome, error) {
+func (r *PostgresOrderRepository) SettlePaid(id uuid.UUID, from model.OrderStatus, info model.PaymentInfo, stock StockRequest, reserveStock bool) (*model.UserOrder, SettleOutcome, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), queryTimeout)
 	defer cancel()
 
@@ -455,41 +455,64 @@ func (r *PostgresOrderRepository) SettlePaid(id uuid.UUID, from model.OrderStatu
 	}
 
 	if reserveStock {
-		// Lock products in a stable order so two settlements cannot deadlock.
-		ids := make([]int, 0, len(stock))
-		for productID := range stock {
-			ids = append(ids, productID)
+		// Lock every row in a stable order: products first, then variants. The
+		// order path and the product repository therefore cannot deadlock.
+		productIDs := make([]int, 0, len(stock.Products))
+		for productID := range stock.Products {
+			productIDs = append(productIDs, productID)
 		}
-		sort.Ints(ids)
+		sort.Ints(productIDs)
+		variantIDs := make([]int64, 0, len(stock.Variants))
+		for variantID := range stock.Variants {
+			variantIDs = append(variantIDs, variantID)
+		}
+		sort.Slice(variantIDs, func(i, j int) bool { return variantIDs[i] < variantIDs[j] })
 
-		for _, productID := range ids {
+		for _, productID := range productIDs {
 			var available int
 			err := tx.QueryRow(ctx, `SELECT stock FROM products WHERE id = $1 FOR UPDATE`, productID).Scan(&available)
-			if errors.Is(err, pgx.ErrNoRows) || (err == nil && available < stock[productID]) {
-				// Turn the claim into a refund flag inside the same transaction,
-				// so no product row has been changed and nothing is half done.
-				if _, uerr := tx.Exec(ctx,
-					`UPDATE orders SET status = $3 WHERE id = $1 AND status = $2`,
-					id, model.OrderStatusPaid, model.OrderStatusNeedsRefund); uerr != nil {
-					return nil, "", uerr
-				}
-				if cerr := tx.Commit(ctx); cerr != nil {
-					return nil, "", cerr
-				}
-				order.Status = model.OrderStatusNeedsRefund
-				return order, SettleNeedsRefund, nil
+			if errors.Is(err, pgx.ErrNoRows) || (err == nil && available < stock.Products[productID]) {
+				return r.needsRefund(ctx, tx, order, id)
 			}
 			if err != nil {
 				return nil, "", err
 			}
 		}
-
-		for _, productID := range ids {
-			if _, err := tx.Exec(ctx,
-				`UPDATE products SET stock = stock - $1, is_available = (stock - $1) > 0, updated_at = now() WHERE id = $2`,
-				stock[productID], productID); err != nil {
+		variantProducts := make(map[int64]struct{})
+		for _, variantID := range variantIDs {
+			var productID, available int
+			var isAvailable bool
+			if err := tx.QueryRow(ctx, `
+				SELECT product_id, stock, is_available
+				FROM product_variants WHERE id = $1 FOR UPDATE`, variantID).
+				Scan(&productID, &available, &isAvailable); err != nil {
+				if errors.Is(err, pgx.ErrNoRows) {
+					return r.needsRefund(ctx, tx, order, id)
+				}
 				return nil, "", err
 			}
+			if !isAvailable || available < stock.Variants[variantID] {
+				return r.needsRefund(ctx, tx, order, id)
+			}
+			variantProducts[int64(productID)] = struct{}{}
+		}
+
+		for _, productID := range productIDs {
+			if _, err := tx.Exec(ctx,
+				`UPDATE products SET stock = stock - $1, is_available = (stock - $1) > 0, updated_at = now() WHERE id = $2`,
+				stock.Products[productID], productID); err != nil {
+				return nil, "", err
+			}
+		}
+		for _, variantID := range variantIDs {
+			if _, err := tx.Exec(ctx,
+				`UPDATE product_variants SET stock = stock - $1, is_available = (stock - $1) > 0, updated_at = now() WHERE id = $2`,
+				stock.Variants[variantID], variantID); err != nil {
+				return nil, "", err
+			}
+		}
+		if err := recomputeProducts(ctx, tx, variantProducts); err != nil {
+			return nil, "", err
 		}
 	}
 
@@ -498,6 +521,19 @@ func (r *PostgresOrderRepository) SettlePaid(id uuid.UUID, from model.OrderStatu
 	}
 
 	return order, SettleClaimed, nil
+}
+
+func (r *PostgresOrderRepository) needsRefund(ctx context.Context, tx pgx.Tx, order *model.UserOrder, id uuid.UUID) (*model.UserOrder, SettleOutcome, error) {
+	if _, err := tx.Exec(ctx,
+		`UPDATE orders SET status = $3 WHERE id = $1 AND status = $2`,
+		id, model.OrderStatusPaid, model.OrderStatusNeedsRefund); err != nil {
+		return nil, "", err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, "", err
+	}
+	order.Status = model.OrderStatusNeedsRefund
+	return order, SettleNeedsRefund, nil
 }
 
 // SetPaymentFee stores the estimated gateway fee snapshot.

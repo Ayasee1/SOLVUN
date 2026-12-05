@@ -111,6 +111,27 @@ CREATE TABLE IF NOT EXISTS product_categories (
 CREATE INDEX IF NOT EXISTS product_categories_category_idx
 	ON product_categories (category_id);
 
+-- Size/volume variants. The parent product's price/stock/weight/cost stay as
+-- the fallback for products without variants and as derived "from" values when
+-- variants exist.
+CREATE TABLE IF NOT EXISTS product_variants (
+	id           BIGSERIAL PRIMARY KEY,
+	product_id   BIGINT NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+	name         TEXT NOT NULL,
+	sku          TEXT NOT NULL DEFAULT '',
+	price        BIGINT NOT NULL,
+	stock        BIGINT NOT NULL DEFAULT 0,
+	weight_gram  BIGINT NOT NULL DEFAULT 0,
+	cost_price   BIGINT NOT NULL DEFAULT 0,
+	is_available BOOLEAN NOT NULL DEFAULT true,
+	sort_order   INT NOT NULL DEFAULT 0,
+	created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+	updated_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+	UNIQUE (product_id, name)
+);
+CREATE INDEX IF NOT EXISTS product_variants_product_idx
+	ON product_variants (product_id, sort_order, id);
+
 CREATE TABLE IF NOT EXISTS orders (
 	id          UUID PRIMARY KEY,
 	username    TEXT        NOT NULL,

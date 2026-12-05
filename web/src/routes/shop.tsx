@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
-import { ImageIcon, Plus } from 'lucide-react'
+import { ArrowUpRight, ImageIcon, Plus } from 'lucide-react'
 import { toast } from 'sonner'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useCart } from '@/features/cart/cart-store'
@@ -133,6 +133,7 @@ function ProductPlate({
   index: number
 }) {
   const { add, items } = useCart()
+  const hasVariants = Boolean(product.variants?.length)
   const soldOut = product.stock <= 0
   const [primary, secondary] = product.images ?? []
   const inCart = items.find((item) => item.product_id === product.id)?.qty ?? 0
@@ -221,19 +222,31 @@ function ProductPlate({
             {product.name}
           </Link>
           <p className='text-muted-foreground mt-1 text-[10px] tracking-[0.14em] tabular-nums uppercase'>
+            {hasVariants ? 'From ' : ''}
             {formatRupiah(product.price)}
           </p>
         </div>
 
-        <button
-          type='button'
-          aria-label={`Add ${product.name} to bag`}
-          disabled={soldOut || atMaximum}
-          onClick={handleAdd}
-          className='bg-foreground text-background hover:bg-brand grid size-10 shrink-0 place-items-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-40'
-        >
-          <Plus className='size-4' />
-        </button>
+        {hasVariants ? (
+          <Link
+            to='/product/$productId'
+            params={{ productId: String(product.id) }}
+            aria-label={`Choose a size for ${product.name}`}
+            className='bg-foreground text-background hover:bg-brand grid size-10 shrink-0 place-items-center rounded-full transition-colors'
+          >
+            <ArrowUpRight className='size-4' />
+          </Link>
+        ) : (
+          <button
+            type='button'
+            aria-label={`Add ${product.name} to bag`}
+            disabled={soldOut || atMaximum}
+            onClick={handleAdd}
+            className='bg-foreground text-background hover:bg-brand grid size-10 shrink-0 place-items-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-40'
+          >
+            <Plus className='size-4' />
+          </button>
+        )}
       </div>
     </article>
   )

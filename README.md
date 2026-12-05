@@ -399,6 +399,15 @@ and `Gift` at once. Manage them under **Categories** in the sidebar, assign
 products there, or tick categories in the product form. The storefront shows a
 category filter on `/shop`, and product pages link back to their categories.
 
+**Variants** are the sizes or volumes of one product, such as `30 ml`, `50 ml`,
+and `100 ml`. Each variant has its own price, stock, weight, HPP, SKU, and
+availability. The product page shows a size selector, the cart keeps one line
+per variant, and an order snapshots the variant name, price, weight, and HPP.
+Shipping quotes use the variant weight; stock is reserved and released on the
+variant row. Existing products without variants continue to use their product
+price, stock, and weight. Add variants in the product form; the product's
+price/stock/weight/HPP are derived from them for listings.
+
 ## Shipping policy
 
 The dashboard's **Settings → Shipping** page controls versioned free-shipping

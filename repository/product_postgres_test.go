@@ -76,7 +76,7 @@ func TestPostgresSeedOnlyWhenEmpty(t *testing.T) {
 	}
 
 	// Empty table: the catalog is used as the starting point.
-	if _, err := pool.Exec(ctx, `TRUNCATE product_categories, products, categories RESTART IDENTITY`); err != nil {
+	if _, err := pool.Exec(ctx, `TRUNCATE product_categories, product_variants, products, categories RESTART IDENTITY`); err != nil {
 		t.Fatalf("truncate: %v", err)
 	}
 	if err := db.Seed(ctx, pool, catalog); err != nil {

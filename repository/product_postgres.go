@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -58,8 +57,14 @@ func (r *PostgresProductRepository) GetAll() ([]model.Product, error) {
 	if err != nil {
 		return nil, err
 	}
+	variants, err := r.loadVariants(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
 	for i := range products {
-		products[i].Categories = byProduct[int64(products[i].ID)]
+		id := int64(products[i].ID)
+		products[i].Categories = byProduct[id]
+		products[i].Variants = variants[id]
 	}
 	return products, nil
 }
@@ -78,6 +83,11 @@ func (r *PostgresProductRepository) FindByID(id int) (*model.Product, error) {
 		return nil, err
 	}
 	product.Categories = byProduct[int64(id)]
+	variants, err := r.loadVariants(ctx, []int64{int64(id)})
+	if err != nil {
+		return nil, err
+	}
+	product.Variants = variants[int64(id)]
 	return product, nil
 }
 
@@ -108,6 +118,13 @@ func (r *PostgresProductRepository) Create(input model.ProductInput) (*model.Pro
 		if err := r.SetProductCategories(product.ID, input.CategoryIDs); err != nil {
 			return nil, err
 		}
+	}
+	if input.Variants != nil {
+		if err := r.SetProductVariants(product.ID, input.Variants); err != nil {
+			return nil, err
+		}
+	}
+	if input.CategoryIDs != nil || input.Variants != nil {
 		return r.FindByID(product.ID)
 	}
 	return product, nil
@@ -124,62 +141,6 @@ func (r *PostgresProductRepository) Delete(id int) (model.Product, error) {
 	}
 
 	return *product, nil
-}
-
-// DecreaseStock runs in one transaction. The conditional `AND stock >= $1`
-// makes overselling impossible even with concurrent orders, so no mutex is needed.
-func (r *PostgresProductRepository) DecreaseStock(requested map[int]int) error {
-	ctx, cancel := context.WithTimeout(context.Background(), queryTimeout)
-	defer cancel()
-
-	tx, err := r.pool.Begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback(ctx)
-
-	for id, qty := range requested {
-		tag, err := tx.Exec(ctx, `
-			UPDATE products
-			SET stock = stock - $1, is_available = (stock - $1) > 0, updated_at = now()
-			WHERE id = $2 AND stock >= $1`, qty, id)
-		if err != nil {
-			return err
-		}
-
-		if tag.RowsAffected() == 0 {
-			// nothing updated: find out whether the product is missing or the stock is short
-			var name string
-			err := tx.QueryRow(ctx, `SELECT name FROM products WHERE id = $1`, id).Scan(&name)
-			if errors.Is(err, pgx.ErrNoRows) {
-				return fmt.Errorf("%w for id %d", ErrProductNotFound, id)
-			}
-			if err != nil {
-				return err
-			}
-			return fmt.Errorf("%w for product %s", ErrNotEnoughStock, name)
-		}
-	}
-
-	return tx.Commit(ctx)
-}
-
-// ReleaseStock gives reserved stock back; missing products are ignored.
-func (r *PostgresProductRepository) ReleaseStock(requested map[int]int) error {
-	ctx, cancel := context.WithTimeout(context.Background(), queryTimeout)
-	defer cancel()
-
-	for id, qty := range requested {
-		_, err := r.pool.Exec(ctx, `
-			UPDATE products
-			SET stock = stock + $1, is_available = true, updated_at = now()
-			WHERE id = $2`, qty, id)
-		if err != nil {
-			return err
-		}
-	}
-
-	return nil
 }
 
 func (r *PostgresProductRepository) UpdateProduct(id int, update model.ProductUpdate) (*model.Product, error) {
@@ -216,6 +177,13 @@ func (r *PostgresProductRepository) UpdateProduct(id int, update model.ProductUp
 		if err := r.SetProductCategories(id, *update.CategoryIDs); err != nil {
 			return nil, err
 		}
+	}
+	if update.Variants != nil {
+		if err := r.SetProductVariants(id, *update.Variants); err != nil {
+			return nil, err
+		}
+	}
+	if update.CategoryIDs != nil || update.Variants != nil {
 		return r.FindByID(id)
 	}
 	return product, nil

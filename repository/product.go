@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -16,7 +17,15 @@ var (
 	ErrOrderNotFound     = errors.New("order not found")
 	ErrCategoryNotFound  = errors.New("category not found")
 	ErrCategorySlugTaken = errors.New("category slug already exists")
+	ErrVariantNotFound   = errors.New("product variant not found")
 )
+
+// StockRequest separates product-level stock (products without variants) from
+// variant-level stock. The order path fills one or the other per line.
+type StockRequest struct {
+	Products map[int]int
+	Variants map[int64]int
+}
 
 // ProductRepository is the data access contract for products.
 type ProductRepository interface {
@@ -26,6 +35,9 @@ type ProductRepository interface {
 	Delete(id int) (model.Product, error)
 	DecreaseStock(requested map[int]int) error
 	ReleaseStock(requested map[int]int) error
+	DecreaseStockRequest(requested StockRequest) error
+	ReleaseStockRequest(requested StockRequest) error
+	SetProductVariants(productID int, variants []model.ProductVariant) error
 	UpdateProduct(id int, update model.ProductUpdate) (*model.Product, error)
 	ListCategories() ([]model.Category, error)
 	CreateCategory(input model.CategoryInput) (*model.Category, error)
@@ -42,6 +54,8 @@ type MemoryProductRepository struct {
 	categories        []model.Category
 	productCategories map[int]map[int64]struct{}
 	categoryProducts  map[int64]map[int]struct{}
+	variants          map[int][]model.ProductVariant
+	nextVariantID     int64
 	nextCategoryID    int64
 }
 
@@ -57,6 +71,7 @@ func NewMemoryProductRepository() *MemoryProductRepository {
 		products:          products,
 		productCategories: make(map[int]map[int64]struct{}),
 		categoryProducts:  make(map[int64]map[int]struct{}),
+		variants:          make(map[int][]model.ProductVariant),
 	}
 }
 
@@ -68,6 +83,7 @@ func (r *MemoryProductRepository) GetAll() ([]model.Product, error) {
 	copy(out, r.products)
 	for i := range out {
 		r.attachCategoriesLocked(&out[i])
+		r.attachVariantsLocked(&out[i])
 	}
 	return out, nil
 }
@@ -80,6 +96,7 @@ func (r *MemoryProductRepository) FindByID(id int) (*model.Product, error) {
 		if r.products[i].ID == id {
 			product := r.products[i]
 			r.attachCategoriesLocked(&product)
+			r.attachVariantsLocked(&product)
 			return &product, nil
 		}
 	}
@@ -139,6 +156,7 @@ func (r *MemoryProductRepository) Delete(id int) (model.Product, error) {
 			product := r.products[i]
 			r.products = append(r.products[:i], r.products[i+1:]...)
 			delete(r.productCategories, id)
+			delete(r.variants, id)
 			for _, set := range r.categoryProducts {
 				delete(set, id)
 			}
@@ -150,13 +168,16 @@ func (r *MemoryProductRepository) Delete(id int) (model.Product, error) {
 	return model.Product{}, ErrProductNotFound
 }
 
-// DecreaseStock checks availability for every requested product and, only if
-// all of them pass, decrements the stock atomically.
+// DecreaseStock is the legacy product-only entry point.
 func (r *MemoryProductRepository) DecreaseStock(requested map[int]int) error {
+	return r.DecreaseStockRequest(StockRequest{Products: requested})
+}
+
+func (r *MemoryProductRepository) DecreaseStockRequest(requested StockRequest) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	for id, qty := range requested {
+	for id, qty := range requested.Products {
 		product := r.findByIDLocked(id)
 		if product == nil {
 			return fmt.Errorf("%w for id %d", ErrProductNotFound, id)
@@ -165,24 +186,45 @@ func (r *MemoryProductRepository) DecreaseStock(requested map[int]int) error {
 			return fmt.Errorf("%w for product %s", ErrNotEnoughStock, product.Name)
 		}
 	}
+	for id, qty := range requested.Variants {
+		variant := r.findVariantLocked(id)
+		if variant == nil {
+			return fmt.Errorf("%w for id %d", ErrVariantNotFound, id)
+		}
+		if !variant.IsAvailable || variant.Stock < qty {
+			return fmt.Errorf("%w for variant %s", ErrNotEnoughStock, variant.Name)
+		}
+	}
 
-	for id, qty := range requested {
+	for id, qty := range requested.Products {
 		product := r.findByIDLocked(id)
 		product.Stock -= qty
 		product.IsAvailable = product.Stock > 0
 		product.UpdatedAt = time.Now()
 	}
-
+	affected := make(map[int]struct{})
+	for id, qty := range requested.Variants {
+		variant := r.findVariantLocked(id)
+		variant.Stock -= qty
+		variant.IsAvailable = variant.Stock > 0
+		affected[variant.ProductID] = struct{}{}
+	}
+	for productID := range affected {
+		r.recomputeProductLocked(productID)
+	}
 	return nil
 }
 
-// ReleaseStock returns reserved stock to the catalog. It is best-effort:
-// products that no longer exist are skipped.
+// ReleaseStock is the legacy product-only entry point.
 func (r *MemoryProductRepository) ReleaseStock(requested map[int]int) error {
+	return r.ReleaseStockRequest(StockRequest{Products: requested})
+}
+
+func (r *MemoryProductRepository) ReleaseStockRequest(requested StockRequest) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	for id, qty := range requested {
+	for id, qty := range requested.Products {
 		product := r.findByIDLocked(id)
 		if product == nil {
 			continue
@@ -191,7 +233,19 @@ func (r *MemoryProductRepository) ReleaseStock(requested map[int]int) error {
 		product.IsAvailable = product.Stock > 0
 		product.UpdatedAt = time.Now()
 	}
-
+	affected := make(map[int]struct{})
+	for id, qty := range requested.Variants {
+		variant := r.findVariantLocked(id)
+		if variant == nil {
+			continue
+		}
+		variant.Stock += qty
+		variant.IsAvailable = true
+		affected[variant.ProductID] = struct{}{}
+	}
+	for productID := range affected {
+		r.recomputeProductLocked(productID)
+	}
 	return nil
 }
 
@@ -235,11 +289,119 @@ func (r *MemoryProductRepository) UpdateProduct(id int, update model.ProductUpda
 			return nil, err
 		}
 	}
+	if update.Variants != nil {
+		if err := r.setProductVariantsLocked(id, *update.Variants); err != nil {
+			return nil, err
+		}
+	}
 	product.UpdatedAt = time.Now()
 
 	result := *product
 	r.attachCategoriesLocked(&result)
+	r.attachVariantsLocked(&result)
 	return &result, nil
+}
+
+func (r *MemoryProductRepository) SetProductVariants(productID int, variants []model.ProductVariant) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.setProductVariantsLocked(productID, variants)
+}
+
+func (r *MemoryProductRepository) setProductVariantsLocked(productID int, variants []model.ProductVariant) error {
+	product := r.findByIDLocked(productID)
+	if product == nil {
+		return fmt.Errorf("%w for id %d", ErrProductNotFound, productID)
+	}
+	seenNames := make(map[string]struct{}, len(variants))
+	normalized := make([]model.ProductVariant, 0, len(variants))
+	for _, variant := range variants {
+		variant.Name = strings.TrimSpace(variant.Name)
+		if variant.Name == "" {
+			return errors.New("variant name is required")
+		}
+		if _, ok := seenNames[variant.Name]; ok {
+			return fmt.Errorf("duplicate variant name %q", variant.Name)
+		}
+		seenNames[variant.Name] = struct{}{}
+		if variant.ID == 0 {
+			r.nextVariantID++
+			variant.ID = r.nextVariantID
+		}
+		variant.ProductID = productID
+		variant.UpdatedAt = time.Now()
+		if variant.CreatedAt.IsZero() {
+			variant.CreatedAt = variant.UpdatedAt
+		}
+		normalized = append(normalized, variant)
+	}
+	sort.SliceStable(normalized, func(i, j int) bool {
+		if normalized[i].SortOrder != normalized[j].SortOrder {
+			return normalized[i].SortOrder < normalized[j].SortOrder
+		}
+		return normalized[i].Name < normalized[j].Name
+	})
+	r.variants[productID] = normalized
+	r.recomputeProductLocked(productID)
+	return nil
+}
+
+func (r *MemoryProductRepository) recomputeProductLocked(productID int) {
+	product := r.findByIDLocked(productID)
+	if product == nil {
+		return
+	}
+	variants := r.variants[productID]
+	if len(variants) == 0 {
+		r.attachVariantsLocked(product)
+		return
+	}
+	minPrice, minCost, maxWeight, stock := variants[0].Price, variants[0].CostPrice, variants[0].WeightGram, 0
+	available := false
+	for _, variant := range variants {
+		if variant.Price < minPrice {
+			minPrice = variant.Price
+		}
+		if variant.CostPrice < minCost {
+			minCost = variant.CostPrice
+		}
+		if variant.WeightGram > maxWeight {
+			maxWeight = variant.WeightGram
+		}
+		stock += variant.Stock
+		if variant.IsAvailable && variant.Stock > 0 {
+			available = true
+		}
+	}
+	product.Price = minPrice
+	product.CostPrice = minCost
+	product.WeightGram = maxWeight
+	product.Stock = stock
+	product.IsAvailable = available
+	product.UpdatedAt = time.Now()
+	r.attachVariantsLocked(product)
+}
+
+func (r *MemoryProductRepository) attachVariantsLocked(product *model.Product) {
+	variants := r.variants[product.ID]
+	if len(variants) == 0 {
+		product.Variants = nil
+		return
+	}
+	out := make([]model.ProductVariant, len(variants))
+	copy(out, variants)
+	product.Variants = out
+}
+
+func (r *MemoryProductRepository) findVariantLocked(id int64) *model.ProductVariant {
+	for productID := range r.variants {
+		for i := range r.variants[productID] {
+			if r.variants[productID][i].ID == id {
+				return &r.variants[productID][i]
+			}
+		}
+	}
+	return nil
 }
 
 func (r *MemoryProductRepository) ListCategories() ([]model.Category, error) {

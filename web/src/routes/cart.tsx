@@ -213,6 +213,11 @@ function CartPage() {
                       >
                         {item.name}
                       </Link>
+                      {item.variant_name ? (
+                        <p className='text-muted-foreground mt-0.5 text-[10px] tracking-[0.14em] uppercase'>
+                          {item.variant_name}
+                        </p>
+                      ) : null}
                       <p className='text-muted-foreground mt-0.5 text-xs tabular-nums'>
                         {formatRupiah(item.price)} each
                       </p>
@@ -229,7 +234,7 @@ function CartPage() {
                       size='icon'
                       className='text-muted-foreground hover:text-destructive -mt-1 -me-1'
                       aria-label={`Remove ${item.name}`}
-                      onClick={() => remove(item.product_id)}
+                      onClick={() => remove(item.product_id, item.variant_id ?? 0)}
                     >
                       <Trash2 className='size-4' />
                     </Button>
@@ -243,7 +248,13 @@ function CartPage() {
                         className='size-9 rounded-e-none'
                         aria-label={`Decrease quantity of ${item.name}`}
                         disabled={item.qty <= 1}
-                        onClick={() => setQty(item.product_id, item.qty - 1)}
+                        onClick={() =>
+                          setQty(
+                            item.product_id,
+                            item.variant_id ?? 0,
+                            item.qty - 1
+                          )
+                        }
                       >
                         <Minus className='size-4' />
                       </Button>
@@ -256,7 +267,13 @@ function CartPage() {
                         className='size-9 rounded-s-none'
                         aria-label={`Increase quantity of ${item.name}`}
                         disabled={item.qty >= item.stock}
-                        onClick={() => setQty(item.product_id, item.qty + 1)}
+                        onClick={() =>
+                          setQty(
+                            item.product_id,
+                            item.variant_id ?? 0,
+                            item.qty + 1
+                          )
+                        }
                       >
                         <Plus className='size-4' />
                       </Button>
