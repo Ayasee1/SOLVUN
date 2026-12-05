@@ -1,26 +1,45 @@
 import { useEffect, useState } from 'react'
-import { createFileRoute, Link } from '@tanstack/react-router'
+import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import { ImageIcon, Plus } from 'lucide-react'
 import { toast } from 'sonner'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useCart } from '@/features/cart/cart-store'
-import { fetchProducts, type Product } from '@/lib/api'
+import { fetchCategories, fetchProducts, type Category, type Product } from '@/lib/api'
 import { formatRupiah } from '@/lib/format'
 
-export const Route = createFileRoute('/shop')({ component: Shop })
+export const Route = createFileRoute('/shop')({
+  validateSearch: (
+    search: Record<string, unknown>
+  ): { category?: string } => ({
+    category: typeof search.category === 'string' ? search.category : undefined,
+  }),
+  component: Shop,
+})
 
 function Shop() {
+  const navigate = useNavigate()
+  const { category: activeCategory } = Route.useSearch()
   const [products, setProducts] = useState<Product[]>([])
+  const [categories, setCategories] = useState<Category[]>([])
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    fetchProducts()
-      .then(setProducts)
+    Promise.all([fetchProducts(), fetchCategories()])
+      .then(([nextProducts, nextCategories]) => {
+        setProducts(nextProducts)
+        setCategories(nextCategories)
+      })
       .catch((error: unknown) =>
         toast.error(error instanceof Error ? error.message : 'Failed to load products')
       )
       .finally(() => setLoading(false))
   }, [])
+
+  const visibleProducts = activeCategory
+    ? products.filter((product) =>
+        product.categories?.some((category) => category.slug === activeCategory)
+      )
+    : products
 
   return (
     <main className='mx-auto max-w-6xl px-4 pt-10 pb-20 sm:pt-14'>
@@ -40,10 +59,37 @@ function Shop() {
             After Hours
           </p>
           <p className='text-muted-foreground mt-1 text-[9px] tracking-[0.18em] uppercase'>
-            {loading ? '—' : `${products.length} pieces`}
+            {loading ? '—' : `${visibleProducts.length} pieces`}
           </p>
         </div>
       </div>
+
+      {categories.length > 0 ? (
+        <div className='mt-6 flex flex-wrap gap-2'>
+          {[{ id: 0, name: 'All', slug: '' }, ...categories].map((category) => {
+            const active = activeCategory === category.slug
+            return (
+              <button
+                key={category.slug || 'all'}
+                type='button'
+                onClick={() =>
+                  void navigate({
+                    to: '/shop',
+                    search: { category: category.slug || undefined },
+                  })
+                }
+                className={
+                  active
+                    ? 'bg-foreground text-background rounded-full px-3 py-1.5 text-[10px] tracking-[0.14em] uppercase'
+                    : 'border-border text-muted-foreground hover:text-foreground rounded-full border px-3 py-1.5 text-[10px] tracking-[0.14em] uppercase transition-colors'
+                }
+              >
+                {category.name}
+              </button>
+            )
+          })}
+        </div>
+      ) : null}
 
       <div className='mt-12 grid gap-x-8 gap-y-16 sm:grid-cols-2'>
         {loading &&
@@ -61,7 +107,7 @@ function Shop() {
           ))}
 
         {!loading &&
-          products.map((product, index) => (
+          visibleProducts.map((product, index) => (
             <ProductPlate
               key={product.id}
               product={product}
@@ -70,7 +116,7 @@ function Shop() {
           ))}
       </div>
 
-      {!loading && products.length === 0 && (
+      {!loading && visibleProducts.length === 0 && (
         <p className='text-muted-foreground py-20 text-center font-editorial text-2xl uppercase'>
           No pieces yet
         </p>

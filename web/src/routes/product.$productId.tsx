@@ -231,6 +231,20 @@ function ProductDetail() {
           <p className='mt-4 text-sm tabular-nums'>
             {formatRupiah(current.price)}
           </p>
+          {current.categories?.length ? (
+            <div className='mt-3 flex flex-wrap gap-2'>
+              {current.categories.map((category) => (
+                <Link
+                  key={category.id}
+                  to='/shop'
+                  search={{ category: category.slug }}
+                  className='text-muted-foreground hover:text-foreground text-[10px] tracking-[0.14em] uppercase underline-offset-4 hover:underline'
+                >
+                  {category.name}
+                </Link>
+              ))}
+            </div>
+          ) : null}
           <p className='text-background/50 mt-1 text-[10px] tracking-[0.14em] uppercase'>
             {soldOut
               ? 'Sold out'

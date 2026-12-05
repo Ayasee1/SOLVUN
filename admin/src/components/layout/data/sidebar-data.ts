@@ -10,6 +10,7 @@ import {
   Palette,
   Settings,
   ShoppingCart,
+  Tags,
   UserCog,
   Wrench,
 } from 'lucide-react'
@@ -56,6 +57,11 @@ export const sidebarData: SidebarData = {
           title: 'Products',
           url: '/products',
           icon: Package,
+        },
+        {
+          title: 'Categories',
+          url: '/categories',
+          icon: Tags,
         },
         {
           title: 'Chats',

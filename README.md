@@ -286,7 +286,8 @@ Public, consumed by the storefront:
 | `POST` | `/events` | pseudonymous behaviour events for the admin funnel |
 | `POST` | `/experiments/assign` | deterministic variant assignment by session |
 | `POST` | `/experiments/exposure` | record that a variant was actually shown |
-| `GET` | `/products`, `/products/:id` | catalog |
+| `GET` | `/products`, `/products/:id` | catalog; `?category=slug` filters |
+| `GET` | `/categories` | categories with product counts |
 | `POST` | `/cart` | price and availability check |
 | `POST` | `/shipping/rates` | courier quotes |
 | `POST` | `/orders` | create order and Snap transaction |
@@ -325,6 +326,9 @@ Admin, all requiring a session:
 | `GET` | `/admin/products` | product list, including hidden ones |
 | `PATCH` | `/admin/products/:id` | price, stock, visibility |
 | `DELETE` | `/admin/products/:id` | remove a product |
+| `GET`/`POST` | `/admin/categories` | list/create categories |
+| `PATCH`/`DELETE` | `/admin/categories/:id` | update/delete a category |
+| `PUT` | `/admin/categories/:id/products` | replace the category's product assignment |
 
 ### Rate limits
 
@@ -389,6 +393,11 @@ uploads are disabled and the button explains why.
 The database owns the catalog now: `catalog/*.json` only seeds an empty table.
 Edits from the dashboard survive restarts, and deleting a seeded product does
 not resurrect it.
+
+**Categories** are many-to-many: a product can sit in `Parfum`, `Best Seller`,
+and `Gift` at once. Manage them under **Categories** in the sidebar, assign
+products there, or tick categories in the product form. The storefront shows a
+category filter on `/shop`, and product pages link back to their categories.
 
 ## Shipping policy
 

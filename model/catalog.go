@@ -5,6 +5,22 @@ import "time"
 // Price is an integer in the smallest currency unit (IDR rupiah).
 // Name, Description and Images are content fields (owned by the catalog files);
 // Price, Stock and IsAvailable are runtime fields (owned by the database).
+type Category struct {
+	ID           int64     `json:"id"`
+	Name         string    `json:"name"`
+	Slug         string    `json:"slug"`
+	SortOrder    int       `json:"sort_order"`
+	ProductCount int       `json:"product_count,omitempty"`
+	CreatedAt    time.Time `json:"created_at,omitempty"`
+	UpdatedAt    time.Time `json:"updated_at,omitempty"`
+}
+
+type CategoryInput struct {
+	Name      string `json:"name"`
+	Slug      string `json:"slug"`
+	SortOrder int    `json:"sort_order"`
+}
+
 type Product struct {
 	ID          int      `json:"id"`
 	Name        string   `json:"name"`
@@ -17,8 +33,11 @@ type Product struct {
 	// a content field, so it lives in the catalog files.
 	WeightGram int `json:"weight_gram"`
 	// CostPrice is the HPP. It is admin-only and stripped from public responses.
-	CostPrice int       `json:"cost_price,omitempty"`
-	UpdatedAt time.Time `json:"updated_at"`
+	CostPrice int `json:"cost_price,omitempty"`
+	// Categories is the many-to-many classification used by the storefront
+	// filter and, later, by category-aware shipping conditions.
+	Categories []Category `json:"categories,omitempty"`
+	UpdatedAt  time.Time  `json:"updated_at"`
 }
 
 // ProductInput is the input for creating a product from the dashboard.
@@ -31,6 +50,7 @@ type ProductInput struct {
 	IsAvailable *bool    `json:"is_available"`
 	WeightGram  int      `json:"weight_gram"`
 	CostPrice   int      `json:"cost_price"`
+	CategoryIDs []int64  `json:"category_ids,omitempty"`
 }
 
 // ProductUpdate is the (partial) input for updating a product.
@@ -44,6 +64,7 @@ type ProductUpdate struct {
 	IsAvailable *bool     `json:"is_available"`
 	WeightGram  *int      `json:"weight_gram"`
 	CostPrice   *int      `json:"cost_price"`
+	CategoryIDs *[]int64  `json:"category_ids,omitempty"`
 }
 
 type Catalog struct {

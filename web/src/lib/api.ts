@@ -38,6 +38,14 @@ export const api = {
     }),
 }
 
+export type Category = {
+  id: number
+  name: string
+  slug: string
+  sort_order: number
+  product_count?: number
+}
+
 export type Product = {
   id: number
   name: string
@@ -47,6 +55,7 @@ export type Product = {
   stock: number
   is_available: boolean
   weight_gram: number
+  categories?: Category[]
 }
 
 export type ShippingRate = {
@@ -82,6 +91,10 @@ export function fetchCartProducts() {
 
 export function fetchProduct(id: number) {
   return api.get<Product>(`/products/${id}`)
+}
+
+export function fetchCategories() {
+  return api.get<Category[]>('/categories')
 }
 
 export function fetchShippingPolicy(sessionID?: string) {
