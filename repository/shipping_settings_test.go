@@ -11,7 +11,10 @@ import (
 func TestMemoryShippingPolicyVersioning(t *testing.T) {
 	repo := NewMemoryShippingSettingsRepository()
 
-	if err := repo.Update(shipping.Policy{Enabled: true, Threshold: 100000, MaxSubsidy: 15000}); err != nil {
+	if err := repo.Update(shipping.Policy{
+		Enabled: true, Threshold: 100000, MaxSubsidy: 15000,
+		CategoryIDs: []int64{3, 4}, ExcludeCategoryIDs: []int64{9},
+	}); err != nil {
 		t.Fatal(err)
 	}
 	versions, err := repo.List()
@@ -27,6 +30,9 @@ func TestMemoryShippingPolicyVersioning(t *testing.T) {
 	}
 	if !policy.Enabled || policy.Threshold != 100000 || policy.MaxSubsidy != 15000 {
 		t.Errorf("policy = %+v", policy)
+	}
+	if len(policy.CategoryIDs) != 2 || policy.CategoryIDs[1] != 4 || len(policy.ExcludeCategoryIDs) != 1 {
+		t.Errorf("category conditions were not kept: %+v", policy)
 	}
 
 	// A second save creates a new version and deactivates the first.
@@ -125,8 +131,13 @@ func TestPostgresShippingPolicyVersioning(t *testing.T) {
 	// elsewhere.
 	targeted, err := repo.CreateVersion(shipping.PolicyVersion{
 		Name: "Bandung promo", Priority: 200, Active: true,
-		Conditions: shipping.PolicyConditions{MinSubtotal: 50000, ZonePrefixes: []string{"40"}},
-		Actions:    shipping.PolicyActions{FreeShipping: true, MaxSubsidy: 20000},
+		Conditions: shipping.PolicyConditions{
+			MinSubtotal:        50000,
+			ZonePrefixes:       []string{"40"},
+			CategoryIDs:        []int64{3, 4},
+			ExcludeCategoryIDs: []int64{9},
+		},
+		Actions: shipping.PolicyActions{FreeShipping: true, MaxSubsidy: 20000},
 	}, "admin")
 	if err != nil {
 		t.Fatal(err)
@@ -137,6 +148,9 @@ func TestPostgresShippingPolicyVersioning(t *testing.T) {
 	}
 	if active[0].ID != targeted.ID {
 		t.Errorf("highest priority = %d, want %d", active[0].ID, targeted.ID)
+	}
+	if len(active[0].Conditions.CategoryIDs) != 2 || len(active[0].Conditions.ExcludeCategoryIDs) != 1 {
+		t.Errorf("category conditions did not survive the round trip: %+v", active[0].Conditions)
 	}
 
 	rolled, err := repo.Rollback(active[0].ID, "admin")

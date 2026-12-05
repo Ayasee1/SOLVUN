@@ -8,6 +8,7 @@ import {
   Plus,
   ShoppingBag,
   Trash2,
+  X,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -17,6 +18,7 @@ import { toStockSnapshot } from '@/features/cart/cart-rules'
 import {
   fetchCartProducts,
   fetchShippingPolicy,
+  type Product,
   type ShippingPolicy,
 } from '@/lib/api'
 import { analyticsSessionID } from '@/lib/analytics'
@@ -28,11 +30,31 @@ function CartPage() {
   const { items, subtotal, count, setQty, remove, syncStock } = useCart()
   const stockNoticeShown = useRef(false)
   const [shippingPolicy, setShippingPolicy] = useState<ShippingPolicy | null>(null)
+  const [catalog, setCatalog] = useState<Map<number, Product>>(new Map())
+  const [catalogLoaded, setCatalogLoaded] = useState(false)
+  const requiredCategories = shippingPolicy?.category_ids ?? []
+  const excludedCategories = shippingPolicy?.exclude_category_ids ?? []
   const shippingRestricted = Boolean(
     shippingPolicy &&
       ((shippingPolicy.zone_prefixes?.length ?? 0) > 0 ||
-        (shippingPolicy.max_weight_gram ?? 0) > 0)
+        (shippingPolicy.max_weight_gram ?? 0) > 0 ||
+        requiredCategories.length > 0 ||
+        excludedCategories.length > 0)
   )
+  // The server decides the real subsidy; this mirrors the category part so the
+  // cart does not promise a discount the checkout will not honour.
+  const cartCategoryIDs = new Set<number>()
+  for (const item of items) {
+    for (const category of catalog.get(item.product_id)?.categories ?? []) {
+      cartCategoryIDs.add(category.id)
+    }
+  }
+  const categoryEligible =
+    (requiredCategories.length === 0 ||
+      requiredCategories.some((id) => cartCategoryIDs.has(id))) &&
+    !excludedCategories.some((id) => cartCategoryIDs.has(id))
+  const qualifiesForSubsidy =
+    subtotal >= (shippingPolicy?.threshold ?? 0) && categoryEligible
 
   useEffect(() => {
     // An empty cart shows no progress bar, so it must not count as an
@@ -58,6 +80,8 @@ function CartPage() {
     fetchCartProducts()
       .then((products) => {
         if (cancelled) return
+        setCatalog(new Map(products.map((product) => [product.id, product])))
+        setCatalogLoaded(true)
         const result = syncStock(products.map(toStockSnapshot))
         if (stockNoticeShown.current) return
         if (result.removed > 0) {
@@ -116,9 +140,9 @@ function CartPage() {
         </p>
       </div>
 
-      {shippingPolicy?.enabled && shippingPolicy.threshold > 0 ? (
+      {shippingPolicy?.enabled && shippingPolicy.threshold > 0 && catalogLoaded ? (
         <div className='bg-muted/30 mt-6 rounded-2xl border p-4 sm:p-5'>
-          {subtotal >= shippingPolicy.threshold ? (
+          {qualifiesForSubsidy ? (
             <>
               <div className='flex items-start gap-3'>
                 <span className='mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-emerald-600 text-white'>
@@ -141,6 +165,23 @@ function CartPage() {
               </div>
               <div className='bg-border mt-3 h-2 overflow-hidden rounded-full'>
                 <div className='h-full w-full rounded-full bg-emerald-600' />
+              </div>
+            </>
+          ) : subtotal >= shippingPolicy.threshold ? (
+            <>
+              <div className='flex items-start gap-3'>
+                <span className='bg-muted text-muted-foreground mt-0.5 grid size-5 shrink-0 place-items-center rounded-full'>
+                  <X className='size-3.5' />
+                </span>
+                <div>
+                  <p className='text-sm font-medium'>
+                    This cart isn't eligible for the shipping subsidy
+                  </p>
+                  <p className='text-muted-foreground mt-1 text-sm'>
+                    The promotion only applies to selected categories and
+                    destinations. You still get the cheapest courier available.
+                  </p>
+                </div>
               </div>
             </>
           ) : (

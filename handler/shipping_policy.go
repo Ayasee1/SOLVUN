@@ -2,6 +2,7 @@ package handler
 
 import (
 	"errors"
+	"fmt"
 	"log"
 	"strconv"
 	"strings"
@@ -21,7 +22,7 @@ const shippingPolicyActor = "admin"
 // cart. If the policy service fails it falls back to the last readable policy;
 // if that also fails the order still checks out with no subsidy. A matching
 // disabled version intentionally stops lower-priority rules (kill switch).
-func resolveActivePolicy(repo repository.ShippingSettingsRepository, subtotal, weight int, postalCode string, now time.Time) shipping.Policy {
+func resolveActivePolicy(repo repository.ShippingSettingsRepository, cart shipping.Cart, now time.Time) shipping.Policy {
 	if repo == nil {
 		return shipping.Policy{}
 	}
@@ -35,7 +36,7 @@ func resolveActivePolicy(repo repository.ShippingSettingsRepository, subtotal, w
 		}
 		return policy
 	}
-	version, ok := shipping.Resolve(versions, subtotal, weight, postalCode, now)
+	version, ok := shipping.Resolve(versions, cart, now)
 	if !ok {
 		return shipping.Policy{}
 	}
@@ -158,6 +159,25 @@ func validatePolicyVersion(input *shipping.PolicyVersion) error {
 		return errors.New("at most 20 zone prefixes")
 	}
 	input.Conditions.ZonePrefixes = zones
+	categories, err := normalizeCategoryIDs(input.Conditions.CategoryIDs)
+	if err != nil {
+		return err
+	}
+	excluded, err := normalizeCategoryIDs(input.Conditions.ExcludeCategoryIDs)
+	if err != nil {
+		return err
+	}
+	excludedSet := make(map[int64]struct{}, len(excluded))
+	for _, id := range excluded {
+		excludedSet[id] = struct{}{}
+	}
+	for _, id := range categories {
+		if _, both := excludedSet[id]; both {
+			return fmt.Errorf("category %d cannot be both required and excluded", id)
+		}
+	}
+	input.Conditions.CategoryIDs = categories
+	input.Conditions.ExcludeCategoryIDs = excluded
 	if input.Actions.MaxSubsidy < 0 {
 		return errors.New("max_subsidy must be zero or positive")
 	}
@@ -169,4 +189,28 @@ func validatePolicyVersion(input *shipping.PolicyVersion) error {
 	}
 	input.Actions.CheapestOnly = true
 	return nil
+}
+
+// normalizeCategoryIDs trims the list to positive, unique ids. A category that
+// does not exist still never matches a cart, so a stale id fails closed.
+func normalizeCategoryIDs(values []int64) ([]int64, error) {
+	if len(values) == 0 {
+		return nil, nil
+	}
+	seen := make(map[int64]struct{}, len(values))
+	out := make([]int64, 0, len(values))
+	for _, id := range values {
+		if id <= 0 {
+			return nil, errors.New("category ids must be positive")
+		}
+		if _, duplicate := seen[id]; duplicate {
+			continue
+		}
+		seen[id] = struct{}{}
+		out = append(out, id)
+	}
+	if len(out) > 100 {
+		return nil, errors.New("at most 100 categories per policy")
+	}
+	return out, nil
 }

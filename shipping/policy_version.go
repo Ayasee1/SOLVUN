@@ -8,13 +8,19 @@ import (
 
 // PolicyConditions decide whether a policy version applies to a cart. Zero
 // values mean "no bound": an empty min subtotal applies to any cart, an empty
-// zone list applies everywhere. Categories and customer segments are reserved
-// for a later version; they are not evaluated yet.
+// zone list applies everywhere, and an empty category list matches every cart.
 type PolicyConditions struct {
 	MinSubtotal   int      `json:"min_subtotal"`
 	MaxSubtotal   int      `json:"max_subtotal"`
 	MaxWeightGram int      `json:"max_weight_gram"`
 	ZonePrefixes  []string `json:"zone_prefixes"`
+	// CategoryIDs requires the cart to hold at least one product from these
+	// categories. Empty means no category requirement.
+	CategoryIDs []int64 `json:"category_ids"`
+	// ExcludeCategoryIDs rejects carts containing any of these categories.
+	// Exclude wins over CategoryIDs so a bulk-item exclusion cannot be
+	// overridden by a broad include.
+	ExcludeCategoryIDs []int64 `json:"exclude_category_ids"`
 }
 
 // PolicyActions are what a matching policy does. CheapestOnly is reserved: the
@@ -66,17 +72,23 @@ func (v PolicyVersion) EnabledAt(now time.Time) bool {
 // Applies reports whether the cart matches this version. A version with
 // FreeShipping=false is still considered a match: it acts as a blocking rule so
 // a higher-priority kill switch can stop lower rules from applying.
-func (v PolicyVersion) Applies(subtotal, weight int, postalCode string, now time.Time) bool {
+func (v PolicyVersion) Applies(cart Cart, now time.Time) bool {
 	if !v.EnabledAt(now) {
 		return false
 	}
-	if v.Conditions.MinSubtotal > 0 && subtotal < v.Conditions.MinSubtotal {
+	if v.Conditions.MinSubtotal > 0 && cart.Subtotal < v.Conditions.MinSubtotal {
 		return false
 	}
-	if v.Conditions.MaxSubtotal > 0 && subtotal > v.Conditions.MaxSubtotal {
+	if v.Conditions.MaxSubtotal > 0 && cart.Subtotal > v.Conditions.MaxSubtotal {
 		return false
 	}
-	if v.Conditions.MaxWeightGram > 0 && weight > v.Conditions.MaxWeightGram {
+	if v.Conditions.MaxWeightGram > 0 && cart.WeightGram > v.Conditions.MaxWeightGram {
+		return false
+	}
+	if len(v.Conditions.CategoryIDs) > 0 && !cart.HasAnyCategory(v.Conditions.CategoryIDs) {
+		return false
+	}
+	if cart.HasAnyCategory(v.Conditions.ExcludeCategoryIDs) {
 		return false
 	}
 	if len(v.Conditions.ZonePrefixes) == 0 {
@@ -84,7 +96,7 @@ func (v PolicyVersion) Applies(subtotal, weight int, postalCode string, now time
 	}
 	for _, prefix := range v.Conditions.ZonePrefixes {
 		prefix = strings.TrimSpace(prefix)
-		if prefix != "" && strings.HasPrefix(postalCode, prefix) {
+		if prefix != "" && strings.HasPrefix(cart.PostalCode, prefix) {
 			return true
 		}
 	}
@@ -100,18 +112,20 @@ func (v PolicyVersion) Policy() Policy {
 		threshold = 1
 	}
 	return Policy{
-		Enabled:       v.Actions.FreeShipping,
-		Threshold:     threshold,
-		MaxSubsidy:    v.Actions.MaxSubsidy,
-		ZonePrefixes:  append([]string(nil), v.Conditions.ZonePrefixes...),
-		MaxWeightGram: v.Conditions.MaxWeightGram,
+		Enabled:            v.Actions.FreeShipping,
+		Threshold:          threshold,
+		MaxSubsidy:         v.Actions.MaxSubsidy,
+		ZonePrefixes:       append([]string(nil), v.Conditions.ZonePrefixes...),
+		MaxWeightGram:      v.Conditions.MaxWeightGram,
+		CategoryIDs:        append([]int64(nil), v.Conditions.CategoryIDs...),
+		ExcludeCategoryIDs: append([]int64(nil), v.Conditions.ExcludeCategoryIDs...),
 	}
 }
 
 // Resolve returns the first matching version in priority order. A matching
 // disabled version blocks lower priorities, which is what makes the kill switch
 // deterministic. The returned policy may be disabled.
-func Resolve(versions []PolicyVersion, subtotal, weight int, postalCode string, now time.Time) (PolicyVersion, bool) {
+func Resolve(versions []PolicyVersion, cart Cart, now time.Time) (PolicyVersion, bool) {
 	ordered := make([]PolicyVersion, len(versions))
 	copy(ordered, versions)
 	sort.SliceStable(ordered, func(i, j int) bool {
@@ -124,7 +138,7 @@ func Resolve(versions []PolicyVersion, subtotal, weight int, postalCode string, 
 		return ordered[i].ID > ordered[j].ID
 	})
 	for _, version := range ordered {
-		if version.Applies(subtotal, weight, postalCode, now) {
+		if version.Applies(cart, now) {
 			return version, true
 		}
 	}

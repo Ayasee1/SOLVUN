@@ -415,13 +415,21 @@ policies:
 
 - name, priority, and optional start/end schedule;
 - conditions: minimum/maximum subtotal, optional postal-code prefixes (zones),
-  optional maximum cart weight;
+  optional maximum cart weight, and optional categories: a cart must contain at
+  least one product from the **only these categories** list, while any product
+  from **never subsidise these categories** removes the subsidy for the whole
+  order. Category ids come from the catalog on the server, so a tampered cart
+  cannot claim a discount;
 - actions: enable free shipping, maximum subsidy per order, cheapest courier;
 - activate, deactivate, restore (rollback), and an explicit **kill switch**.
 
 Every save creates an immutable row in `shipping_policies`; `shipping_policy_audit`
 records the actor and a snapshot for create, activate, deactivate, rollback, and
 kill switch. The legacy single-row settings seed version 1 on upgrade.
+
+The storefront cart mirrors the category rule to avoid promising a discount,
+but the server is still the only authority: `/shipping/rates` and order creation
+re-resolve the policy against catalog categories, subtotal, and weight.
 
 The highest-priority matching version wins. A matching version with free
 shipping disabled intentionally blocks lower-priority rules, which is how the

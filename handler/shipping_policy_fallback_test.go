@@ -31,7 +31,7 @@ func TestResolveActivePolicyFallsBack(t *testing.T) {
 		activeErr:                      errors.New("policy table timeout"),
 		getPolicy:                      fallback,
 	}
-	resolved := resolveActivePolicy(repo, 150000, 1000, "40123", time.Now())
+	resolved := resolveActivePolicy(repo, shipping.Cart{Subtotal: 150000, WeightGram: 1000, PostalCode: "40123"}, time.Now())
 	if !resolved.Enabled || resolved.Threshold != 100000 {
 		t.Errorf("fallback policy = %+v", resolved)
 	}
@@ -43,7 +43,7 @@ func TestResolveActivePolicyDisablesWhenBothFail(t *testing.T) {
 		activeErr:                      errors.New("db down"),
 		getErr:                         errors.New("db down"),
 	}
-	resolved := resolveActivePolicy(repo, 150000, 1000, "40123", time.Now())
+	resolved := resolveActivePolicy(repo, shipping.Cart{Subtotal: 150000, WeightGram: 1000, PostalCode: "40123"}, time.Now())
 	if resolved.Enabled || resolved.Threshold != 0 {
 		t.Errorf("must degrade to no subsidy, got %+v", resolved)
 	}
@@ -58,11 +58,11 @@ func TestResolveActivePolicyNoMatchingRuleMeansNoSubsidy(t *testing.T) {
 	}, "admin"); err != nil {
 		t.Fatal(err)
 	}
-	resolved := resolveActivePolicy(repo, 150000, 1000, "57123", time.Now())
+	resolved := resolveActivePolicy(repo, shipping.Cart{Subtotal: 150000, WeightGram: 1000, PostalCode: "57123"}, time.Now())
 	if resolved.Enabled {
 		t.Errorf("a non-matching rule must not subsidise: %+v", resolved)
 	}
-	resolved = resolveActivePolicy(repo, 150000, 1000, "40123", time.Now())
+	resolved = resolveActivePolicy(repo, shipping.Cart{Subtotal: 150000, WeightGram: 1000, PostalCode: "40123"}, time.Now())
 	if !resolved.Enabled {
 		t.Errorf("matching rule was not applied: %+v", resolved)
 	}

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"sort"
 	"strings"
 	"time"
 
@@ -76,6 +77,7 @@ func (h *ShippingHandler) Rates(c *fiber.Ctx) error {
 	weight := 0
 	subtotal := 0
 	items := make([]shipping.ShipmentItem, 0, len(req.Items))
+	categorySet := map[int64]struct{}{}
 	for _, item := range req.Items {
 		if item.Qty <= 0 || item.Qty > maxItemQty {
 			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
@@ -119,6 +121,9 @@ func (h *ShippingHandler) Rates(c *fiber.Ctx) error {
 			unitWeight = variant.WeightGram
 			itemName = product.Name + " · " + variant.Name
 		}
+		for _, category := range product.Categories {
+			categorySet[category.ID] = struct{}{}
+		}
 		weight += unitWeight * item.Qty
 		subtotal += unitPrice * item.Qty
 		items = append(items, shipping.ShipmentItem{
@@ -154,9 +159,15 @@ func (h *ShippingHandler) Rates(c *fiber.Ctx) error {
 		})
 	}
 
-	policy := resolveActivePolicy(h.policy, subtotal, weight, req.DestinationPostalCode, time.Now())
+	cart := shipping.Cart{
+		Subtotal:    subtotal,
+		WeightGram:  weight,
+		PostalCode:  req.DestinationPostalCode,
+		CategoryIDs: sortedCategoryIDs(categorySet),
+	}
+	policy := resolveActivePolicy(h.policy, cart, time.Now())
 	policy, variant := applyShippingExperiment(h.experiments, req.SessionID, policy)
-	applied := shipping.ApplyPolicy(rates, policy, subtotal, weight, req.DestinationPostalCode)
+	applied := shipping.ApplyPolicy(rates, policy, cart)
 
 	response := fiber.Map{
 		"weight_gram": weight,
@@ -166,7 +177,7 @@ func (h *ShippingHandler) Rates(c *fiber.Ctx) error {
 			"enabled":     policy.Enabled,
 			"threshold":   policy.Threshold,
 			"max_subsidy": policy.MaxSubsidy,
-			"eligible":    policy.Applies(subtotal, weight, req.DestinationPostalCode),
+			"eligible":    policy.Applies(cart),
 		},
 	}
 	if variant != "" {
@@ -193,11 +204,13 @@ func (h *ShippingHandler) GetPolicy(c *fiber.Ctx) error {
 	}
 	policy, _ = applyShippingExperiment(h.experiments, c.Query("session_id"), policy)
 	return c.JSON(fiber.Map{
-		"enabled":         policy.Enabled,
-		"threshold":       policy.Threshold,
-		"max_subsidy":     policy.MaxSubsidy,
-		"zone_prefixes":   policy.ZonePrefixes,
-		"max_weight_gram": policy.MaxWeightGram,
+		"enabled":              policy.Enabled,
+		"threshold":            policy.Threshold,
+		"max_subsidy":          policy.MaxSubsidy,
+		"zone_prefixes":        policy.ZonePrefixes,
+		"max_weight_gram":      policy.MaxWeightGram,
+		"category_ids":         policy.CategoryIDs,
+		"exclude_category_ids": policy.ExcludeCategoryIDs,
 	})
 }
 
@@ -239,4 +252,18 @@ func (h *ShippingHandler) UpdateSettings(c *fiber.Ctx) error {
 		})
 	}
 	return h.GetPolicy(c)
+}
+
+// sortedCategoryIDs turns the set collected from the cart into a stable slice,
+// so responses and tests do not depend on map iteration order.
+func sortedCategoryIDs(set map[int64]struct{}) []int64 {
+	if len(set) == 0 {
+		return nil
+	}
+	out := make([]int64, 0, len(set))
+	for id := range set {
+		out = append(out, id)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
+	return out
 }
