@@ -209,7 +209,10 @@ export function syncCartStock<T extends CartLine>(
   for (const line of items) {
     const product = snapshotById.get(line.product_id)
     if (product === undefined) {
-      next.push(line)
+      // The product was deleted. Nothing can be shipped or priced, so the line
+      // must go instead of waiting to fail at checkout.
+      removed++
+      changed = true
       continue
     }
 

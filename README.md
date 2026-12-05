@@ -409,6 +409,27 @@ variant row. Existing products without variants continue to use their product
 price, stock, and weight. Add variants in the product form; the product's
 price/stock/weight/HPP are derived from them for listings.
 
+### When the catalog changes under a saved cart
+
+The cart is a local snapshot; the catalog is the only authority. Opening the
+cart or checkout, or returning to the tab, re-reads the catalog and reconciles
+every line:
+
+| Admin change | What the cart does |
+|---|---|
+| price changed | reprices the line and shows a notice |
+| stock reduced | lowers the quantity to what is left |
+| stock reaches 0, product hidden, or product deleted | removes the line |
+| product gains sizes, or the chosen size disappears | removes that line and asks for a size again |
+| size's price or stock changed | reprices or clamps that size only |
+| category changed | free-shipping eligibility is recomputed |
+
+The server never trusts the saved line: `POST /orders` recomputes price, weight,
+and stock from the catalog. The checkout also sends the subtotal and shipping
+price it displayed; if either moved, the order is rejected with `409
+cart_changed` or `shipping_changed`, the browser refreshes the cart, and the
+customer reviews the new total instead of paying a number they never saw.
+
 ## Shipping policy
 
 The dashboard's **Settings → Shipping** page controls versioned free-shipping
