@@ -25,6 +25,9 @@ export type StockSyncResult = {
   adjusted: number
   removed: number
   repriced: number
+  // needsSize counts lines saved before the product gained sizes. They cannot
+  // be checked out, so the cart drops them and asks for a size again.
+  needsSize: number
 }
 
 export type CartValue = {
