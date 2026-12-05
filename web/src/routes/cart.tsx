@@ -1,6 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { createFileRoute, Link } from '@tanstack/react-router'
-import { ArrowLeft, ImageIcon, Minus, Plus, ShoppingBag, Trash2 } from 'lucide-react'
+import {
+  ArrowLeft,
+  Check,
+  ImageIcon,
+  Minus,
+  Plus,
+  ShoppingBag,
+  Trash2,
+} from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { OrderSummary } from '@/components/checkout/order-summary'
@@ -108,24 +116,44 @@ function CartPage() {
       {shippingPolicy?.enabled && shippingPolicy.threshold > 0 ? (
         <div className='bg-muted/30 mt-6 rounded-2xl border p-4 sm:p-5'>
           {subtotal >= shippingPolicy.threshold ? (
-            <p className='text-sm font-medium'>
-              Free-shipping minimum reached. The cheapest eligible courier is
-              subsidised up to {formatRupiah(shippingPolicy.max_subsidy)} at
-              checkout.
-              {shippingRestricted
-                ? ' Eligibility depends on your destination and cart weight.'
-                : ' Your final shipping price is shown at checkout.'}
-            </p>
+            <>
+              <div className='flex items-start gap-3'>
+                <span className='mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-emerald-600 text-white'>
+                  <Check className='size-3.5' />
+                </span>
+                <div>
+                  <p className='text-sm font-medium'>
+                    Your shipping subsidy is active
+                  </p>
+                  <p className='text-muted-foreground mt-1 text-sm'>
+                    We take up to{' '}
+                    {formatRupiah(shippingPolicy.max_subsidy)} off the cheapest
+                    courier at checkout. Faster couriers stay available for the
+                    difference.
+                    {shippingRestricted
+                      ? ' Valid for eligible destinations and cart weights.'
+                      : ''}
+                  </p>
+                </div>
+              </div>
+              <div className='bg-border mt-3 h-2 overflow-hidden rounded-full'>
+                <div className='h-full w-full rounded-full bg-emerald-600' />
+              </div>
+            </>
           ) : (
             <>
               <div className='flex items-baseline justify-between gap-4 text-sm'>
                 <span>
-                  Add{' '}
+                  You&apos;re{' '}
                   <span className='font-semibold'>
                     {formatRupiah(shippingPolicy.threshold - subtotal)}
                   </span>{' '}
-                  more to reach the free-shipping minimum
-                  {shippingRestricted ? ' (eligible destinations)' : ''}
+                  away from up to{' '}
+                  {formatRupiah(shippingPolicy.max_subsidy)} off the cheapest
+                  courier
+                  {shippingRestricted
+                    ? ' (eligible destinations and weights)'
+                    : ''}
                 </span>
                 <span className='text-muted-foreground text-xs'>
                   {formatRupiah(subtotal)} /{' '}
