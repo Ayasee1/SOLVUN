@@ -53,6 +53,20 @@ describe('addToCart', () => {
     expect(result.items[0].qty).toBe(5)
   })
 
+  it('reprices an existing line when the same product is added at a new price', () => {
+    const items = [{ ...line(1, 5, 1), price: 129000 }]
+
+    const result = addToCart(
+      items,
+      { ...line(1, 5, 0), price: 150000 },
+      1
+    )
+
+    expect(result.added).toBe(1)
+    expect(result.items[0].qty).toBe(2)
+    expect(result.items[0].price).toBe(150000)
+  })
+
   it('keeps separate products independent', () => {
     const result = addToCart([line(1, 5, 2)], line(2, 1, 0), 1)
 
@@ -120,6 +134,25 @@ describe('syncCartStock', () => {
 
     expect(result.removed).toBe(1)
     expect(result.items.map((item) => item.product_id)).toEqual([2])
+  })
+
+  it('reprices lines when the catalogue price changed', () => {
+    const items = [{ ...line(1, 5, 2), price: 129000 }]
+
+    const result = syncCartStock(items, [{ id: 1, stock: 5, price: 150000 }])
+
+    expect(result.repriced).toBe(1)
+    expect(result.items[0].price).toBe(150000)
+    expect(result.items[0].qty).toBe(2)
+  })
+
+  it('does not report a reprice when the price is unchanged', () => {
+    const items = [{ ...line(1, 5, 2), price: 129000 }]
+
+    const result = syncCartStock(items, [{ id: 1, stock: 5, price: 129000 }])
+
+    expect(result.repriced).toBe(0)
+    expect(result.items).toBe(items)
   })
 
   it('leaves lines alone when the catalogue does not mention them', () => {

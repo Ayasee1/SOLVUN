@@ -38,6 +38,7 @@ export type AddResult = {
 export type StockSyncResult = {
   adjusted: number
   removed: number
+  repriced: number
 }
 
 type CartValue = {
@@ -114,7 +115,11 @@ export function CartProvider({ children }: { children: ReactNode }) {
     if (result.items !== itemsRef.current) {
       setItems(result.items)
     }
-    return { adjusted: result.adjusted, removed: result.removed }
+    return {
+      adjusted: result.adjusted,
+      removed: result.removed,
+      repriced: result.repriced,
+    }
   }, [])
 
   const remove = useCallback((productId: number) => {

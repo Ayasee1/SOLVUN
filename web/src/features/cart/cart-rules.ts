@@ -6,6 +6,12 @@ export type CartLine = {
   product_id: number
   qty: number
   stock: number
+  // Display fields are optional so pure cart tests can use the minimum shape;
+  // the store and catalogue sync keep them current.
+  name?: string
+  price?: number
+  weight_gram?: number
+  image?: string
 }
 
 export type StockSnapshot = {
@@ -14,6 +20,10 @@ export type StockSnapshot = {
   // available is false when an admin hid the product or it sold out. Omitted
   // snapshots are treated as available so older callers keep working.
   available?: boolean
+  name?: string
+  price?: number
+  weight_gram?: number
+  image?: string
 }
 
 // MAX_STOCK stands in for items saved before the cart knew about stock (or a
@@ -31,11 +41,19 @@ export function toStockSnapshot(product: {
   id: number
   stock: number
   is_available?: boolean
+  name?: string
+  price?: number
+  weight_gram?: number
+  images?: string[]
 }): StockSnapshot {
   return {
     id: product.id,
     stock: product.stock,
     available: product.is_available ?? true,
+    name: product.name,
+    price: product.price,
+    weight_gram: product.weight_gram,
+    image: product.images?.[0],
   }
 }
 
@@ -60,10 +78,21 @@ export function addToCart<T extends CartLine>(
     Math.max(stock - inCart, 0)
   )
 
+  const changedFields =
+    existing !== undefined &&
+    (existing.stock !== stock ||
+      (item.price !== undefined && existing.price !== item.price) ||
+      (item.name !== undefined && existing.name !== item.name) ||
+      (item.weight_gram !== undefined &&
+        existing.weight_gram !== item.weight_gram) ||
+      (item.image !== undefined && existing.image !== item.image))
+
   let next = items
-  if (existing && existing.stock !== stock) {
+  if (changedFields) {
     next = items.map((line) =>
-      line.product_id === item.product_id ? { ...line, stock } : line
+      line.product_id === item.product_id
+        ? ({ ...line, ...item, stock, qty: line.qty } as T)
+        : line
     )
   }
 
@@ -71,7 +100,12 @@ export function addToCart<T extends CartLine>(
     next = existing
       ? next.map((line) =>
           line.product_id === item.product_id
-            ? { ...line, qty: line.qty + added }
+            ? ({
+                ...line,
+                ...item,
+                stock,
+                qty: line.qty + added,
+              } as T)
             : line
         )
       : [...next, { ...item, stock, qty: added } as T]
@@ -100,19 +134,24 @@ export function setLineQty<T extends CartLine>(
 export function syncCartStock<T extends CartLine>(
   items: T[],
   products: StockSnapshot[]
-): { items: T[]; adjusted: number; removed: number } {
+): { items: T[]; adjusted: number; removed: number; repriced: number } {
   const snapshotById = new Map(
     products.map((product) => [
       product.id,
       {
         stock: normalizeStock(product.stock),
         available: product.available ?? true,
+        name: product.name,
+        price: product.price,
+        weight_gram: product.weight_gram,
+        image: product.image,
       },
     ])
   )
 
   let adjusted = 0
   let removed = 0
+  let repriced = 0
   let changed = false
   const next: T[] = []
 
@@ -139,7 +178,35 @@ export function syncCartStock<T extends CartLine>(
       adjusted++
       changed = true
     }
+
+    const priceChanged =
+      snapshot.price !== undefined && snapshot.price !== line.price
+    const nameChanged =
+      snapshot.name !== undefined && snapshot.name !== line.name
+    const weightChanged =
+      snapshot.weight_gram !== undefined &&
+      snapshot.weight_gram !== line.weight_gram
+    const imageChanged =
+      snapshot.image !== undefined && snapshot.image !== line.image
+
+    if (priceChanged) {
+      repriced++
+      changed = true
+    }
+    if (nameChanged || weightChanged || imageChanged) changed = true
     if (snapshot.stock !== line.stock) changed = true
+
+    if (priceChanged || nameChanged || weightChanged || imageChanged) {
+      const updated = { ...line, qty, stock: snapshot.stock } as T
+      if (snapshot.price !== undefined) updated.price = snapshot.price
+      if (snapshot.name !== undefined) updated.name = snapshot.name
+      if (snapshot.weight_gram !== undefined) {
+        updated.weight_gram = snapshot.weight_gram
+      }
+      if (snapshot.image !== undefined) updated.image = snapshot.image
+      next.push(updated)
+      continue
+    }
 
     next.push(
       qty === line.qty && snapshot.stock === line.stock
@@ -148,5 +215,5 @@ export function syncCartStock<T extends CartLine>(
     )
   }
 
-  return { items: changed ? next : items, adjusted, removed }
+  return { items: changed ? next : items, adjusted, removed, repriced }
 }
