@@ -123,17 +123,17 @@ function CartPage() {
                 </span>
                 <div>
                   <p className='text-sm font-medium'>
-                    Your shipping subsidy is active
+                    Shipping subsidy active
                   </p>
                   <p className='text-muted-foreground mt-1 text-sm'>
-                    We take up to{' '}
-                    {formatRupiah(shippingPolicy.max_subsidy)} off the cheapest
-                    courier at checkout. Faster couriers stay available for the
-                    difference.
-                    {shippingRestricted
-                      ? ' Valid for eligible destinations and cart weights.'
-                      : ''}
+                    Up to {formatRupiah(shippingPolicy.max_subsidy)} off the
+                    cheapest courier.
                   </p>
+                  {shippingRestricted ? (
+                    <p className='text-muted-foreground mt-0.5 text-[11px] sm:text-xs'>
+                      Selected destinations and weights.
+                    </p>
+                  ) : null}
                 </div>
               </div>
               <div className='bg-border mt-3 h-2 overflow-hidden rounded-full'>
@@ -144,22 +144,22 @@ function CartPage() {
             <>
               <div className='flex items-baseline justify-between gap-4 text-sm'>
                 <span>
-                  You&apos;re{' '}
                   <span className='font-semibold'>
                     {formatRupiah(shippingPolicy.threshold - subtotal)}
                   </span>{' '}
-                  away from up to{' '}
-                  {formatRupiah(shippingPolicy.max_subsidy)} off the cheapest
-                  courier
-                  {shippingRestricted
-                    ? ' (eligible destinations and weights)'
-                    : ''}
+                  more for up to{' '}
+                  {formatRupiah(shippingPolicy.max_subsidy)} off shipping
                 </span>
-                <span className='text-muted-foreground text-xs'>
+                <span className='text-muted-foreground hidden text-xs sm:inline'>
                   {formatRupiah(subtotal)} /{' '}
                   {formatRupiah(shippingPolicy.threshold)}
                 </span>
               </div>
+              {shippingRestricted ? (
+                <p className='text-muted-foreground mt-2 text-[11px] sm:text-xs'>
+                  Cheapest courier · selected destinations and weights
+                </p>
+              ) : null}
               <div className='bg-border mt-3 h-2 overflow-hidden rounded-full'>
                 <div
                   className='bg-foreground h-full rounded-full transition-[width]'
