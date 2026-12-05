@@ -91,6 +91,8 @@ export type ShippingPolicy = {
   max_subsidy: number
   zone_prefixes?: string[]
   max_weight_gram?: number
+  category_ids?: number[]
+  exclude_category_ids?: number[]
 }
 
 export function fetchProducts() {

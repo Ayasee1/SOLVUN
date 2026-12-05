@@ -153,3 +153,54 @@ func TestShippingPolicyValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestShippingPolicyCategoryConditionsValidate(t *testing.T) {
+	app, _ := policyApp()
+
+	create := map[string]any{
+		"name":     "Contradiction",
+		"priority": 100,
+		"active":   true,
+		"conditions": map[string]any{
+			"min_subtotal":         1,
+			"category_ids":         []int64{3},
+			"exclude_category_ids": []int64{3},
+		},
+		"actions": map[string]any{
+			"free_shipping": true,
+			"max_subsidy":   15000,
+		},
+	}
+	req, _ := http.NewRequest(http.MethodPost, "/admin/shipping/policies", bytes.NewReader(policyJSON(t, create)))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := app.Test(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400", resp.StatusCode)
+	}
+
+	create["name"] = "Normalised"
+	create["conditions"] = map[string]any{
+		"min_subtotal":         1,
+		"category_ids":         []int64{3, 3, 4},
+		"exclude_category_ids": []int64{9},
+	}
+	req, _ = http.NewRequest(http.MethodPost, "/admin/shipping/policies", bytes.NewReader(policyJSON(t, create)))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err = app.Test(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("status = %d, want 201", resp.StatusCode)
+	}
+	var created shipping.PolicyVersion
+	if err := json.NewDecoder(resp.Body).Decode(&created); err != nil {
+		t.Fatal(err)
+	}
+	if len(created.Conditions.CategoryIDs) != 2 {
+		t.Errorf("duplicate category ids were not removed: %+v", created.Conditions.CategoryIDs)
+	}
+}

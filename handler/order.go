@@ -289,6 +289,7 @@ func (h *OrderHandler) CreateOrder(c *fiber.Ctx) error {
 		Variants: map[int64]int{},
 	}
 	shipmentItems := make([]shipping.ShipmentItem, 0, len(order.OrderItem))
+	categorySet := map[int64]struct{}{}
 	total := 0
 	subtotal := 0
 	weight := 0
@@ -342,6 +343,9 @@ func (h *OrderHandler) CreateOrder(c *fiber.Ctx) error {
 			item.CostPrice = product.CostPrice
 			requested.Products[item.ID] += item.Qty
 		}
+		for _, category := range product.Categories {
+			categorySet[category.ID] = struct{}{}
+		}
 		item.TotalPrice = item.Price * item.Qty
 		subtotal += item.TotalPrice
 		total += item.TotalPrice
@@ -357,7 +361,13 @@ func (h *OrderHandler) CreateOrder(c *fiber.Ctx) error {
 	// the courier is the customer's choice, but the cost always comes from the
 	// provider (re-fetched here), so a tampered price is impossible.
 	if req.Courier != "" {
-		rate, err := h.resolveShipping(order.Address, weight, subtotal, shipmentItems, req.Courier, req.CourierService, order.AnalyticsSessionID)
+		cart := shipping.Cart{
+			Subtotal:    subtotal,
+			WeightGram:  weight,
+			PostalCode:  order.Address.ZipCode,
+			CategoryIDs: sortedCategoryIDs(categorySet),
+		}
+		rate, err := h.resolveShipping(order.Address, cart, shipmentItems, req.Courier, req.CourierService, order.AnalyticsSessionID)
 		if err != nil {
 			if errors.Is(err, errShippingUnavailable) {
 				return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
@@ -496,21 +506,21 @@ func (h *OrderHandler) enforceUnpaidOrderLimits(email, ip string) error {
 
 // resolveShipping asks the provider for options and returns the one the
 // customer picked, or errShippingUnavailable when it is not offered.
-func (h *OrderHandler) resolveShipping(address model.Address, weight, subtotal int, items []shipping.ShipmentItem, courier, service, sessionID string) (shipping.Rate, error) {
+func (h *OrderHandler) resolveShipping(address model.Address, cart shipping.Cart, items []shipping.ShipmentItem, courier, service, sessionID string) (shipping.Rate, error) {
 	rates, err := h.shipping.Rates(shipping.RateRequest{
 		DestinationPostalCode: address.ZipCode,
 		DestinationLat:        address.Latitude,
 		DestinationLon:        address.Longitude,
-		WeightGram:            weight,
+		WeightGram:            cart.WeightGram,
 		Items:                 items,
 	})
 	if err != nil {
 		return shipping.Rate{}, err
 	}
 
-	policy := resolveActivePolicy(h.shippingPolicy, subtotal, weight, address.ZipCode, time.Now())
+	policy := resolveActivePolicy(h.shippingPolicy, cart, time.Now())
 	policy, _ = applyShippingExperiment(h.experiments, sessionID, policy)
-	rates = shipping.ApplyPolicy(rates, policy, subtotal, weight, address.ZipCode)
+	rates = shipping.ApplyPolicy(rates, policy, cart)
 
 	for _, rate := range rates {
 		if rate.Courier == courier && rate.Service == service {

@@ -69,9 +69,11 @@ func (r *MemoryShippingPolicyRepository) Update(policy shipping.Policy) error {
 		Name:     "Admin update",
 		Priority: 100,
 		Conditions: shipping.PolicyConditions{
-			MinSubtotal:   policy.Threshold,
-			MaxWeightGram: policy.MaxWeightGram,
-			ZonePrefixes:  append([]string(nil), policy.ZonePrefixes...),
+			MinSubtotal:        policy.Threshold,
+			MaxWeightGram:      policy.MaxWeightGram,
+			ZonePrefixes:       append([]string(nil), policy.ZonePrefixes...),
+			CategoryIDs:        append([]int64(nil), policy.CategoryIDs...),
+			ExcludeCategoryIDs: append([]int64(nil), policy.ExcludeCategoryIDs...),
 		},
 		Actions: shipping.PolicyActions{
 			FreeShipping: policy.Enabled,
@@ -288,9 +290,11 @@ func (r *PostgresShippingSettingsRepository) Update(policy shipping.Policy) erro
 		Name:     "Admin update",
 		Priority: 100,
 		Conditions: shipping.PolicyConditions{
-			MinSubtotal:   policy.Threshold,
-			MaxWeightGram: policy.MaxWeightGram,
-			ZonePrefixes:  append([]string(nil), policy.ZonePrefixes...),
+			MinSubtotal:        policy.Threshold,
+			MaxWeightGram:      policy.MaxWeightGram,
+			ZonePrefixes:       append([]string(nil), policy.ZonePrefixes...),
+			CategoryIDs:        append([]int64(nil), policy.CategoryIDs...),
+			ExcludeCategoryIDs: append([]int64(nil), policy.ExcludeCategoryIDs...),
 		},
 		Actions: shipping.PolicyActions{
 			FreeShipping: policy.Enabled,

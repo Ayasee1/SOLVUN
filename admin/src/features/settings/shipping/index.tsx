@@ -21,6 +21,8 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { fetchCategories } from '@/features/products/api'
+import type { Category } from '@/features/products/data/schema'
 
 type Policy = {
   enabled: boolean
@@ -28,6 +30,8 @@ type Policy = {
   max_subsidy: number
   zone_prefixes: string[]
   max_weight_gram: number
+  category_ids: number[]
+  exclude_category_ids: number[]
 }
 
 type PolicyVersion = {
@@ -40,6 +44,8 @@ type PolicyVersion = {
     max_subtotal: number
     max_weight_gram: number
     zone_prefixes: string[]
+    category_ids?: number[]
+    exclude_category_ids?: number[]
   }
   actions: {
     free_shipping: boolean
@@ -69,6 +75,8 @@ const emptyPolicy: Policy = {
   max_subsidy: 15000,
   zone_prefixes: [],
   max_weight_gram: 0,
+  category_ids: [],
+  exclude_category_ids: [],
 }
 
 const rupiah = new Intl.NumberFormat('id-ID', {
@@ -77,7 +85,20 @@ const rupiah = new Intl.NumberFormat('id-ID', {
   maximumFractionDigits: 0,
 })
 
-function conditionsSummary(version: PolicyVersion) {
+function categoryNames(ids: number[] | undefined, lookup: Map<number, string>) {
+  if (!ids?.length) return ''
+  return ids.map((id) => lookup.get(id) ?? `#${id}`).join(', ')
+}
+
+function conditionsSummary(
+  version: PolicyVersion,
+  lookup: Map<number, string>
+) {
+  const included = categoryNames(version.conditions.category_ids, lookup)
+  const excluded = categoryNames(
+    version.conditions.exclude_category_ids,
+    lookup
+  )
   const parts = [
     version.conditions.min_subtotal
       ? `min ${rupiah.format(version.conditions.min_subtotal)}`
@@ -88,46 +109,61 @@ function conditionsSummary(version: PolicyVersion) {
     version.conditions.zone_prefixes.length
       ? `zones ${version.conditions.zone_prefixes.join(', ')}`
       : 'all zones',
+    included ? `only ${included}` : 'all categories',
+    excluded ? `not ${excluded}` : '',
   ]
-  return parts.join(' · ')
+  return parts.filter(Boolean).join(' · ')
 }
 
 export function ShippingSettings() {
   const [policy, setPolicy] = useState<Policy>(emptyPolicy)
   const [zones, setZones] = useState('')
+  const [categories, setCategories] = useState<Category[]>([])
+  const [includedCategories, setIncludedCategories] = useState<number[]>([])
+  const [excludedCategories, setExcludedCategories] = useState<number[]>([])
   const [name, setName] = useState('Admin update')
   const [priority, setPriority] = useState('100')
   const [versions, setVersions] = useState<PolicyVersion[]>([])
   const [audit, setAudit] = useState<AuditEntry[]>([])
   const [loading, setLoading] = useState(true)
+  const categoryLookup = new Map(categories.map((item) => [item.id, item.name]))
   const [saving, setSaving] = useState(false)
 
+  function applyPolicy(current: Policy) {
+    setPolicy(current)
+    setZones((current.zone_prefixes ?? []).join(', '))
+    setIncludedCategories(current.category_ids ?? [])
+    setExcludedCategories(current.exclude_category_ids ?? [])
+  }
+
   const load = useCallback(async () => {
-    const [current, list, entries] = await Promise.all([
+    const [current, list, entries, nextCategories] = await Promise.all([
       api.get<Policy>('/admin/shipping'),
       api.get<PolicyVersion[]>('/admin/shipping/policies'),
       api.get<AuditEntry[]>('/admin/shipping/audit?limit=15'),
+      fetchCategories(),
     ])
-    setPolicy(current)
-    setZones((current.zone_prefixes ?? []).join(', '))
+    applyPolicy(current)
     setVersions(list)
     setAudit(entries)
+    setCategories(nextCategories)
   }, [])
 
   useEffect(() => {
     let cancelled = false
     async function initial() {
       try {
-        const [current, list, entries] = await Promise.all([
+        const [current, list, entries, nextCategories] = await Promise.all([
           api.get<Policy>('/admin/shipping'),
           api.get<PolicyVersion[]>('/admin/shipping/policies'),
           api.get<AuditEntry[]>('/admin/shipping/audit?limit=15'),
+          fetchCategories(),
         ])
         if (cancelled) return
-        setPolicy(current)
-        setZones((current.zone_prefixes ?? []).join(', '))
+        applyPolicy(current)
         setVersions(list)
         setAudit(entries)
+        setCategories(nextCategories)
       } catch (error) {
         if (!cancelled) {
           toast.error(error instanceof Error ? error.message : 'Failed to load')
@@ -165,6 +201,8 @@ export function ShippingSettings() {
             .split(',')
             .map((value) => value.trim())
             .filter(Boolean),
+          category_ids: includedCategories,
+          exclude_category_ids: excludedCategories,
         },
         actions: {
           free_shipping: policy.enabled,
@@ -335,6 +373,78 @@ export function ShippingSettings() {
             </div>
           </div>
 
+          <div className='grid gap-4 sm:grid-cols-2'>
+            <div className='grid gap-2'>
+              <Label>Only these categories (optional)</Label>
+              <div className='max-h-44 space-y-2 overflow-y-auto rounded-md border p-3'>
+                {categories.length === 0 ? (
+                  <p className='text-xs text-muted-foreground'>
+                    No categories yet.
+                  </p>
+                ) : (
+                  categories.map((category) => (
+                    <label
+                      key={category.id}
+                      className='flex items-center gap-2 text-sm'
+                    >
+                      <input
+                        type='checkbox'
+                        className='size-4 accent-current'
+                        checked={includedCategories.includes(category.id)}
+                        onChange={(event) =>
+                          setIncludedCategories((current) =>
+                            event.target.checked
+                              ? [...current, category.id]
+                              : current.filter((id) => id !== category.id)
+                          )
+                        }
+                      />
+                      {category.name}
+                    </label>
+                  ))
+                )}
+              </div>
+              <p className='text-xs text-muted-foreground'>
+                Empty means any category. A cart must hold at least one of the
+                ticked categories to qualify.
+              </p>
+            </div>
+            <div className='grid gap-2'>
+              <Label>Never subsidise these categories</Label>
+              <div className='max-h-44 space-y-2 overflow-y-auto rounded-md border p-3'>
+                {categories.length === 0 ? (
+                  <p className='text-xs text-muted-foreground'>
+                    No categories yet.
+                  </p>
+                ) : (
+                  categories.map((category) => (
+                    <label
+                      key={category.id}
+                      className='flex items-center gap-2 text-sm'
+                    >
+                      <input
+                        type='checkbox'
+                        className='size-4 accent-current'
+                        checked={excludedCategories.includes(category.id)}
+                        onChange={(event) =>
+                          setExcludedCategories((current) =>
+                            event.target.checked
+                              ? [...current, category.id]
+                              : current.filter((id) => id !== category.id)
+                          )
+                        }
+                      />
+                      {category.name}
+                    </label>
+                  ))
+                )}
+              </div>
+              <p className='text-xs text-muted-foreground'>
+                One excluded product removes the subsidy for the whole order.
+              </p>
+            </div>
+          </div>
+
           <div className='flex flex-wrap gap-2'>
             <Button onClick={() => void save()} disabled={saving || loading}>
               {saving ? 'Saving...' : 'Save as new version'}
@@ -380,7 +490,7 @@ export function ShippingSettings() {
                       {version.priority}
                     </TableCell>
                     <TableCell className='text-xs text-muted-foreground'>
-                      {conditionsSummary(version)}
+                      {conditionsSummary(version, categoryLookup)}
                     </TableCell>
                     <TableCell>
                       <Badge variant={version.active ? 'default' : 'outline'}>
