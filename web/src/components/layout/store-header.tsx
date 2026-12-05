@@ -1,6 +1,6 @@
 import { Link } from '@tanstack/react-router'
 import { ArrowLeft, Lock, ShoppingBag } from 'lucide-react'
-import { useCart } from '@/features/cart/cart-store'
+import { useCart } from '@/features/cart/cart-context'
 
 export function StoreLogo() {
   return (

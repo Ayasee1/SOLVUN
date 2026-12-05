@@ -31,7 +31,7 @@ import {
   reverseGeocode,
   type LatLon,
 } from '@/components/map-picker'
-import { useCart } from '@/features/cart/cart-store'
+import { useCart } from '@/features/cart/cart-context'
 import { toStockSnapshot } from '@/features/cart/cart-rules'
 import { applyPinnedPlace, type AddressField, type AutoFilledAddress, type PinnedPlace } from '@/lib/address'
 import { api, ApiError, fetchShippingRates, fetchCartProducts, type ShippingRate } from '@/lib/api'

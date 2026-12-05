@@ -12,7 +12,7 @@ import {
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { OrderSummary } from '@/components/checkout/order-summary'
-import { useCart } from '@/features/cart/cart-store'
+import { useCart } from '@/features/cart/cart-context'
 import { toStockSnapshot } from '@/features/cart/cart-rules'
 import {
   fetchCartProducts,
