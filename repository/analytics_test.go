@@ -365,3 +365,91 @@ func TestPostgresAnalyticsTrustsHistoricShipmentFee(t *testing.T) {
 		t.Errorf("CM = %d, want 15000", summary.CM)
 	}
 }
+
+func TestPostgresProductPerformanceGroupsVariants(t *testing.T) {
+	pool, orders := postgresSettleRepo(t)
+	ctx := context.Background()
+	if _, err := pool.Exec(ctx, `TRUNCATE analytics_events`); err != nil {
+		t.Fatal(err)
+	}
+
+	now := time.Now()
+	first := model.UserOrder{
+		ID:        uuid.New(),
+		Username:  "Variant",
+		Status:    model.OrderStatusPaid,
+		CreatedAt: now,
+		Address:   model.Address{City: "Bandung", State: "Jawa Barat", ZipCode: "40123"},
+		OrderItem: []model.Item{
+			{ID: 1, VariantID: 11, VariantName: "30 ml", NameItem: "Parfum · 30 ml", Price: 150000, Qty: 2, TotalPrice: 300000, CostPrice: 50000},
+			{ID: 1, VariantID: 12, VariantName: "50 ml", NameItem: "Parfum · 50 ml", Price: 220000, Qty: 1, TotalPrice: 220000, CostPrice: 70000},
+			{ID: 2, NameItem: "Tote", Price: 119000, Qty: 1, TotalPrice: 119000, CostPrice: 13000},
+		},
+	}
+	second := model.UserOrder{
+		ID:        uuid.New(),
+		Username:  "Variant",
+		Email:     "second@mail.com",
+		Status:    model.OrderStatusPaid,
+		CreatedAt: now,
+		Address:   model.Address{City: "Bandung", State: "Jawa Barat", ZipCode: "40123"},
+		OrderItem: []model.Item{
+			{ID: 1, VariantID: 11, VariantName: "30 ml", NameItem: "Parfum · 30 ml", Price: 150000, Qty: 1, TotalPrice: 150000, CostPrice: 50000},
+		},
+	}
+	draft := model.UserOrder{
+		ID:        uuid.New(),
+		Username:  "Variant",
+		Email:     "draft@mail.com",
+		Status:    model.OrderStatusPending,
+		CreatedAt: now,
+		Address:   model.Address{City: "Bandung", State: "Jawa Barat", ZipCode: "40123"},
+		OrderItem: []model.Item{
+			{ID: 1, VariantID: 11, NameItem: "Parfum · 30 ml", Price: 150000, Qty: 9, TotalPrice: 1350000},
+		},
+	}
+	for _, order := range []model.UserOrder{first, second, draft} {
+		if err := orders.Save(order); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	report, err := NewPostgresAnalyticsRepository(pool).ProductPerformance(now.Add(-time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(report.Products) != 2 {
+		t.Fatalf("products = %+v", report.Products)
+	}
+
+	parfum := report.Products[0]
+	if parfum.ProductID != 1 || parfum.Name != "Parfum" {
+		t.Errorf("top product = %+v", parfum)
+	}
+	if parfum.Units != 4 || parfum.Revenue != 670000 || parfum.COGS != 220000 {
+		t.Errorf("product rollup = units %d revenue %d cogs %d", parfum.Units, parfum.Revenue, parfum.COGS)
+	}
+	if parfum.GrossMargin != 450000 {
+		t.Errorf("gross margin = %d, want 450000", parfum.GrossMargin)
+	}
+	if parfum.Orders != 2 {
+		t.Errorf("orders = %d, want 2 (one order holds two sizes)", parfum.Orders)
+	}
+	if len(parfum.Variants) != 2 {
+		t.Fatalf("variants = %+v", parfum.Variants)
+	}
+	if parfum.Variants[0].VariantID != 11 || parfum.Variants[0].VariantName != "30 ml" {
+		t.Errorf("top variant = %+v", parfum.Variants[0])
+	}
+	if parfum.Variants[0].Units != 3 || parfum.Variants[0].Orders != 2 {
+		t.Errorf("30 ml = %+v", parfum.Variants[0])
+	}
+	if parfum.Variants[1].VariantID != 12 || parfum.Variants[1].Units != 1 {
+		t.Errorf("50 ml = %+v", parfum.Variants[1])
+	}
+
+	tote := report.Products[1]
+	if tote.ProductID != 2 || len(tote.Variants) != 1 || tote.Variants[0].VariantID != 0 {
+		t.Errorf("product without variants = %+v", tote)
+	}
+}

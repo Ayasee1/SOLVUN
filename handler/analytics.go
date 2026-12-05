@@ -201,3 +201,26 @@ func (h *AnalyticsHandler) ShippingCostModel(c *fiber.Ctx) error {
 	model.Days = days
 	return c.JSON(model)
 }
+
+// Products exposes paid sales by product and by size. Gross margin here is
+// revenue minus HPP only; order-level shipping and gateway costs are reported
+// on the summary instead of being allocated per line.
+func (h *AnalyticsHandler) Products(c *fiber.Ctx) error {
+	days, _ := strconv.Atoi(c.Query("days", "90"))
+	if days < 1 {
+		days = 1
+	}
+	if days > 365 {
+		days = 365
+	}
+	since := time.Now().UTC().AddDate(0, 0, -days)
+	report, err := h.repo.ProductPerformance(since)
+	if err != nil {
+		log.Printf("product performance failed: %v", err)
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+			"error": "Failed to load product performance",
+		})
+	}
+	report.Days = days
+	return c.JSON(report)
+}

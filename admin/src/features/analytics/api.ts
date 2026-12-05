@@ -86,6 +86,42 @@ export type ShippingCostModel = {
   buckets: ShippingCostBucket[]
 }
 
+export type VariantPerformance = {
+  variant_id: number
+  variant_name: string
+  units: number
+  revenue: number
+  cogs: number
+  gross_margin: number
+  orders: number
+  paid_lines: number
+  priced_lines: number
+}
+
+export type ProductPerformance = {
+  product_id: number
+  name: string
+  units: number
+  revenue: number
+  cogs: number
+  gross_margin: number
+  orders: number
+  paid_lines: number
+  priced_lines: number
+  variants: VariantPerformance[]
+}
+
+export type ProductPerformanceReport = {
+  days: number
+  products: ProductPerformance[]
+}
+
+export function fetchProductPerformance(days = 90) {
+  return api.get<ProductPerformanceReport>(
+    `/admin/analytics/products?days=${days}`
+  )
+}
+
 export function fetchShippingCostModel(days = 365) {
   return api.get<ShippingCostModel>(
     `/admin/analytics/shipping-model?days=${days}`

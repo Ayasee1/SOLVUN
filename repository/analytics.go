@@ -24,6 +24,7 @@ type AnalyticsRepository interface {
 	Summary(since time.Time) (model.AnalyticsSummary, error)
 	ShippingEconomics(since time.Time) (model.ShippingEconomics, error)
 	ShippingCostModel(since time.Time) (model.ShippingCostModel, error)
+	ProductPerformance(since time.Time) (model.ProductPerformanceReport, error)
 	// PurgeBefore deletes events older than cutoff and reports how many rows
 	// were removed. The retention window is configuration, not user input.
 	PurgeBefore(cutoff time.Time) (int64, error)
@@ -99,6 +100,11 @@ func (r *MemoryAnalyticsRepository) ShippingEconomics(time.Time) (model.Shipping
 
 func (r *MemoryAnalyticsRepository) ShippingCostModel(time.Time) (model.ShippingCostModel, error) {
 	return model.ShippingCostModel{Buckets: []model.ShippingCostBucket{}}, nil
+}
+
+func (r *MemoryAnalyticsRepository) ProductPerformance(time.Time) (model.ProductPerformanceReport, error) {
+	// The memory repository is for development/tests and holds no orders.
+	return model.ProductPerformanceReport{Products: []model.ProductPerformance{}}, nil
 }
 
 func (r *MemoryAnalyticsRepository) PurgeBefore(cutoff time.Time) (int64, error) {
@@ -412,4 +418,105 @@ func (r *PostgresAnalyticsRepository) ShippingCostModel(since time.Time) (model.
 		buckets = append(buckets, bucket)
 	}
 	return model.ShippingCostModel{Buckets: buckets}, rows.Err()
+}
+
+// ProductPerformance groups paid lines by product and variant snapshot. HPP is
+// the cost recorded on the order, never the current catalog price, and lines
+// with no HPP still count as unpaid cost so coverage stays visible.
+func (r *PostgresAnalyticsRepository) ProductPerformance(since time.Time) (model.ProductPerformanceReport, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), queryTimeout)
+	defer cancel()
+
+	rows, err := r.pool.Query(ctx, `
+		SELECT
+			COALESCE(NULLIF(item->>'id', '')::int, 0) AS product_id,
+			split_part(COALESCE(item->>'name', ''), ' · ', 1) AS product_name,
+			COALESCE(NULLIF(item->>'variant_id', '')::bigint, 0) AS variant_id,
+			COALESCE(item->>'variant_name', '') AS variant_name,
+			COALESCE(sum((item->>'qty')::int), 0)::bigint AS units,
+			COALESCE(sum((item->>'price')::bigint * (item->>'qty')::int), 0)::bigint AS revenue,
+			COALESCE(sum(COALESCE((item->>'cost_price')::bigint, 0) * (item->>'qty')::int), 0)::bigint AS cogs,
+			count(DISTINCT o.id)::bigint AS orders,
+			count(*)::bigint AS paid_lines,
+			count(*) FILTER (WHERE COALESCE((item->>'cost_price')::bigint, 0) > 0)::bigint AS priced_lines
+		FROM orders o
+		CROSS JOIN LATERAL jsonb_array_elements(o.items) item
+		WHERE o.status = 'paid' AND o.created_at >= $1
+		GROUP BY 1, 2, 3, 4
+		ORDER BY revenue DESC, product_id, variant_id`, since)
+	if err != nil {
+		return model.ProductPerformanceReport{}, err
+	}
+	defer rows.Close()
+
+	report := model.ProductPerformanceReport{Products: []model.ProductPerformance{}}
+	index := map[int]int{}
+	for rows.Next() {
+		var productID int
+		var productName, variantName string
+		var variant model.VariantPerformance
+		if err := rows.Scan(&productID, &productName, &variant.VariantID, &variantName,
+			&variant.Units, &variant.Revenue, &variant.COGS, &variant.Orders,
+			&variant.PaidLines, &variant.PricedLines); err != nil {
+			return model.ProductPerformanceReport{}, err
+		}
+		variant.VariantName = variantName
+		variant.GrossMargin = variant.Revenue - variant.COGS
+
+		position, ok := index[productID]
+		if !ok {
+			position = len(report.Products)
+			index[productID] = position
+			report.Products = append(report.Products, model.ProductPerformance{
+				ProductID: productID,
+				Name:      productName,
+				Variants:  []model.VariantPerformance{},
+			})
+		}
+		product := &report.Products[position]
+		if product.Name == "" && productName != "" {
+			product.Name = productName
+		}
+		product.Units += variant.Units
+		product.Revenue += variant.Revenue
+		product.COGS += variant.COGS
+		product.PaidLines += variant.PaidLines
+		product.PricedLines += variant.PricedLines
+		product.GrossMargin = product.Revenue - product.COGS
+		product.Variants = append(product.Variants, variant)
+	}
+	if err := rows.Err(); err != nil {
+		return model.ProductPerformanceReport{}, err
+	}
+	// Orders cannot be summed per variant because one order can hold several
+	// sizes. No product in the report is paginated, so take the distinct count
+	// from the database instead of double counting.
+	if len(report.Products) > 0 {
+		orderRows, err := r.pool.Query(ctx, `
+			SELECT
+				COALESCE(NULLIF(item->>'id', '')::int, 0) AS product_id,
+				count(DISTINCT o.id)::bigint
+			FROM orders o
+			CROSS JOIN LATERAL jsonb_array_elements(o.items) item
+			WHERE o.status = 'paid' AND o.created_at >= $1
+			GROUP BY 1`, since)
+		if err != nil {
+			return model.ProductPerformanceReport{}, err
+		}
+		defer orderRows.Close()
+		for orderRows.Next() {
+			var productID int
+			var distinctOrders int
+			if err := orderRows.Scan(&productID, &distinctOrders); err != nil {
+				return model.ProductPerformanceReport{}, err
+			}
+			if position, ok := index[productID]; ok {
+				report.Products[position].Orders = distinctOrders
+			}
+		}
+		if err := orderRows.Err(); err != nil {
+			return model.ProductPerformanceReport{}, err
+		}
+	}
+	return report, nil
 }
