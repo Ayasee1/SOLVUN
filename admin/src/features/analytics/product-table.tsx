@@ -58,6 +58,15 @@ export function ProductPerformanceTable({
         <TableBody>
           {products.map((product) => {
             const missingCost = product.priced_lines < product.paid_lines
+            // A product without sizes carries one line with no variant id.
+            // Showing a "No size" sub-row would just repeat the product row;
+            // keep the sub-row only when it explains legacy untagged history
+            // next to real sizes.
+            const sizeRows =
+              product.variants.length === 1 &&
+              product.variants[0].variant_id === 0
+                ? []
+                : product.variants
             return (
               <Fragment key={product.product_id}>
                 <TableRow>
@@ -85,7 +94,7 @@ export function ProductPerformanceTable({
                     </Badge>
                   </TableCell>
                 </TableRow>
-                {product.variants.map((variant) => (
+                {sizeRows.map((variant) => (
                   <TableRow
                     key={`variant-${variant.variant_id}`}
                     className='bg-muted/30'
