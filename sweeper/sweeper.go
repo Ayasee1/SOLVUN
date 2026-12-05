@@ -133,12 +133,19 @@ func (s *Sweeper) Sweep(ctx context.Context) {
 			continue
 		}
 
-		requested := make(map[int]int, len(order.OrderItem))
+		requested := repository.StockRequest{
+			Products: make(map[int]int),
+			Variants: make(map[int64]int),
+		}
 		for _, item := range order.OrderItem {
-			requested[item.ID] += item.Qty
+			if item.VariantID != 0 {
+				requested.Variants[item.VariantID] += item.Qty
+			} else {
+				requested.Products[item.ID] += item.Qty
+			}
 		}
 
-		if err := s.products.ReleaseStock(requested); err != nil {
+		if err := s.products.ReleaseStockRequest(requested); err != nil {
 			log.Printf("order sweeper: release stock for %s: %v", order.ID, err)
 		} else {
 			log.Printf("order sweeper: expired order %s and released stock", order.ID)

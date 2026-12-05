@@ -284,7 +284,10 @@ func (h *OrderHandler) CreateOrder(c *fiber.Ctx) error {
 
 	// coordinates are optional: shipping is quoted from the postal code
 	// validate every item and compute prices from the catalog (never trust the frontend)
-	requested := map[int]int{}
+	requested := repository.StockRequest{
+		Products: map[int]int{},
+		Variants: map[int64]int{},
+	}
 	shipmentItems := make([]shipping.ShipmentItem, 0, len(order.OrderItem))
 	total := 0
 	subtotal := 0
@@ -309,20 +312,45 @@ func (h *OrderHandler) CreateOrder(c *fiber.Ctx) error {
 			})
 		}
 
-		item.NameItem = product.Name
-		item.Price = product.Price
-		item.TotalPrice = product.Price * item.Qty
-		item.WeightGram = product.WeightGram
-		item.CostPrice = product.CostPrice
-		requested[item.ID] += item.Qty
+		if len(product.Variants) > 0 {
+			if item.VariantID == 0 {
+				return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+					"error": fmt.Sprintf("Choose a size for %s", product.Name),
+				})
+			}
+			variant := findProductVariant(product, item.VariantID)
+			if variant == nil {
+				return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+					"error": fmt.Sprintf("Unknown size for %s", product.Name),
+				})
+			}
+			if !variant.IsAvailable || variant.Stock < item.Qty {
+				return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+					"error": fmt.Sprintf("%s is out of stock", variant.Name),
+				})
+			}
+			item.VariantName = variant.Name
+			item.NameItem = product.Name + " · " + variant.Name
+			item.Price = variant.Price
+			item.WeightGram = variant.WeightGram
+			item.CostPrice = variant.CostPrice
+			requested.Variants[variant.ID] += item.Qty
+		} else {
+			item.NameItem = product.Name
+			item.Price = product.Price
+			item.WeightGram = product.WeightGram
+			item.CostPrice = product.CostPrice
+			requested.Products[item.ID] += item.Qty
+		}
+		item.TotalPrice = item.Price * item.Qty
 		subtotal += item.TotalPrice
 		total += item.TotalPrice
-		weight += product.WeightGram * item.Qty
+		weight += item.WeightGram * item.Qty
 		shipmentItems = append(shipmentItems, shipping.ShipmentItem{
-			Name:       product.Name,
-			Value:      product.Price,
+			Name:       item.NameItem,
+			Value:      item.Price,
 			Quantity:   item.Qty,
-			WeightGram: product.WeightGram,
+			WeightGram: item.WeightGram,
 		})
 	}
 
@@ -350,7 +378,7 @@ func (h *OrderHandler) CreateOrder(c *fiber.Ctx) error {
 	}
 
 	// check and decrement stock atomically in the repository
-	if err := h.productRepo.DecreaseStock(requested); err != nil {
+	if err := h.productRepo.DecreaseStockRequest(requested); err != nil {
 		if errors.Is(err, repository.ErrProductNotFound) || errors.Is(err, repository.ErrNotEnoughStock) {
 			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
 				"error": err.Error(),
@@ -365,7 +393,7 @@ func (h *OrderHandler) CreateOrder(c *fiber.Ctx) error {
 
 	accessToken, err := newAccessToken()
 	if err != nil {
-		_ = h.productRepo.ReleaseStock(requested)
+		_ = h.productRepo.ReleaseStockRequest(requested)
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 			"error": "Failed to create order",
 		})
@@ -383,7 +411,7 @@ func (h *OrderHandler) CreateOrder(c *fiber.Ctx) error {
 	if err != nil {
 		log.Printf("payment charge failed for order %s: %v", order.ID, err)
 		// payment could not be started -> give the reserved stock back
-		_ = h.productRepo.ReleaseStock(requested)
+		_ = h.productRepo.ReleaseStockRequest(requested)
 		return c.Status(fiber.StatusBadGateway).JSON(fiber.Map{
 			"error": "Failed to create payment",
 		})
@@ -395,7 +423,7 @@ func (h *OrderHandler) CreateOrder(c *fiber.Ctx) error {
 		log.Printf("failed to save order %s: %v", order.ID, err)
 		// the payment session was already created but the order was not stored,
 		// so give the reserved stock back instead of leaking it
-		_ = h.productRepo.ReleaseStock(requested)
+		_ = h.productRepo.ReleaseStockRequest(requested)
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 			"error": "Failed to save order",
 		})
@@ -673,13 +701,30 @@ func (h *OrderHandler) settlePaidOrder(order *model.UserOrder, status *payment.S
 	return nil
 }
 
-// requestedItems sums the quantity per product for stock operations.
-func requestedItems(order *model.UserOrder) map[int]int {
-	requested := make(map[int]int, len(order.OrderItem))
+// requestedItems separates variant stock from product stock so legacy
+// products and variant products can coexist.
+func requestedItems(order *model.UserOrder) repository.StockRequest {
+	requested := repository.StockRequest{
+		Products: make(map[int]int),
+		Variants: make(map[int64]int),
+	}
 	for _, item := range order.OrderItem {
-		requested[item.ID] += item.Qty
+		if item.VariantID != 0 {
+			requested.Variants[item.VariantID] += item.Qty
+		} else {
+			requested.Products[item.ID] += item.Qty
+		}
 	}
 	return requested
+}
+
+func findProductVariant(product *model.Product, variantID int64) *model.ProductVariant {
+	for i := range product.Variants {
+		if product.Variants[i].ID == variantID {
+			return &product.Variants[i]
+		}
+	}
+	return nil
 }
 
 // sha512Hex is the format Midtrans uses for signature_key.
@@ -1161,7 +1206,7 @@ func (h *OrderHandler) expireOrder(id uuid.UUID) {
 		return
 	}
 
-	if err := h.productRepo.ReleaseStock(requestedItems(order)); err != nil {
+	if err := h.productRepo.ReleaseStockRequest(requestedItems(order)); err != nil {
 		log.Printf("failed to release stock for expired order %s: %v", id, err)
 	}
 
@@ -1356,7 +1401,7 @@ func (h *OrderHandler) cancelOrder(c *fiber.Ctx, requireToken bool) error {
 	}
 
 	requested := requestedItems(order)
-	if err := h.productRepo.ReleaseStock(requested); err != nil {
+	if err := h.productRepo.ReleaseStockRequest(requested); err != nil {
 		log.Printf("failed to release stock for cancelled order %s: %v", order.ID, err)
 	}
 

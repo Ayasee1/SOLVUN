@@ -87,17 +87,17 @@ describe('addToCart', () => {
 
 describe('setLineQty', () => {
   it('caps an increase at the available stock', () => {
-    const result = setLineQty([line(1, 2, 1)], 1, 9)
+    const result = setLineQty([line(1, 2, 1)], 1, 0, 9)
 
     expect(result[0].qty).toBe(2)
   })
 
   it('removes a line at zero', () => {
-    expect(setLineQty([line(1, 2, 1)], 1, 0)).toEqual([])
+    expect(setLineQty([line(1, 2, 1)], 1, 0, 0)).toEqual([])
   })
 
   it('removes a line whose stock is gone', () => {
-    expect(setLineQty([line(1, 0, 1)], 1, 1)).toEqual([])
+    expect(setLineQty([line(1, 0, 1)], 1, 0, 1)).toEqual([])
   })
 })
 

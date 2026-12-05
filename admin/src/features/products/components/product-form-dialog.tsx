@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ImagePlus, X } from 'lucide-react'
+import { ImagePlus, Plus, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -21,7 +21,7 @@ import {
   updateProduct,
   uploadProductImage,
 } from '../api'
-import type { Category, Product } from '../data/schema'
+import type { Category, Product, ProductVariant } from '../data/schema'
 
 type Props = {
   product: Product | null
@@ -47,6 +47,9 @@ export function ProductFormDialog({ product, onClose, onSaved }: Props) {
   )
   const [available, setAvailable] = useState(product?.is_available ?? true)
   const [images, setImages] = useState<string[]>(product?.images ?? [])
+  const [variants, setVariants] = useState<ProductVariant[]>(
+    product?.variants ?? []
+  )
   const [categories, setCategories] = useState<Category[]>([])
   const [categoryIDs, setCategoryIDs] = useState<number[]>(
     product?.categories?.map((category) => category.id) ?? []
@@ -112,37 +115,81 @@ export function ProductFormDialog({ product, onClose, onSaved }: Props) {
       toast.error('Name is required')
       return
     }
-    if (!Number.isInteger(parsedPrice) || parsedPrice < 0) {
-      toast.error('Price must be a non-negative integer (rupiah)')
-      return
+    if (variants.length === 0) {
+      if (!Number.isInteger(parsedPrice) || parsedPrice < 0) {
+        toast.error('Price must be a non-negative integer (rupiah)')
+        return
+      }
+      if (!Number.isInteger(parsedStock) || parsedStock < 0) {
+        toast.error('Stock must be a non-negative integer')
+        return
+      }
+      if (!Number.isInteger(parsedWeight) || parsedWeight < 1) {
+        toast.error('Weight must be a positive integer (grams)')
+        return
+      }
+      if (!Number.isInteger(parsedCost) || parsedCost < 0) {
+        toast.error('Cost must be a non-negative integer (rupiah)')
+        return
+      }
     }
-    if (!Number.isInteger(parsedStock) || parsedStock < 0) {
-      toast.error('Stock must be a non-negative integer')
-      return
-    }
-    if (!Number.isInteger(parsedWeight) || parsedWeight < 1) {
-      toast.error('Weight must be a positive integer (grams)')
-      return
-    }
-    if (!Number.isInteger(parsedCost) || parsedCost < 0) {
-      toast.error('Cost must be a non-negative integer (rupiah)')
-      return
+    const variantInputs = variants.map((variant) => ({
+      ...variant,
+      name: variant.name.trim(),
+    }))
+    const variantNames = new Set<string>()
+    for (const variant of variantInputs) {
+      if (!variant.name) {
+        toast.error('Every variant needs a name (for example 30 ml)')
+        return
+      }
+      if (variantNames.has(variant.name)) {
+        toast.error(`Duplicate variant name: ${variant.name}`)
+        return
+      }
+      variantNames.add(variant.name)
+      if (
+        !Number.isInteger(variant.price) ||
+        variant.price < 0 ||
+        !Number.isInteger(variant.stock) ||
+        variant.stock < 0 ||
+        !Number.isInteger(variant.weight_gram) ||
+        variant.weight_gram < 1 ||
+        !Number.isInteger(variant.cost_price ?? 0) ||
+        (variant.cost_price ?? 0) < 0
+      ) {
+        toast.error(`Check price, stock, weight and HPP for ${variant.name}`)
+        return
+      }
     }
     if (images.length > 8) {
       toast.error('At most 8 images')
       return
     }
 
+    const derivedPrice = variantInputs.length
+      ? Math.min(...variantInputs.map((variant) => variant.price))
+      : parsedPrice
+    const derivedStock = variantInputs.length
+      ? variantInputs.reduce((sum, variant) => sum + variant.stock, 0)
+      : parsedStock
+    const derivedWeight = variantInputs.length
+      ? Math.max(...variantInputs.map((variant) => variant.weight_gram))
+      : parsedWeight
+    const derivedCost = variantInputs.length
+      ? Math.min(...variantInputs.map((variant) => variant.cost_price ?? 0))
+      : parsedCost
     const input = {
       name: trimmedName,
       description: description.trim(),
       images,
-      price: parsedPrice,
-      stock: parsedStock,
+      price: derivedPrice,
+      stock: derivedStock,
       is_available: available,
-      weight_gram: parsedWeight,
-      cost_price: parsedCost,
+      weight_gram: derivedWeight,
+      cost_price: derivedCost,
       category_ids: categoryIDs,
+      variants: variantInputs,
     }
 
     setSaving(true)
@@ -235,6 +282,7 @@ export function ProductFormDialog({ product, onClose, onSaved }: Props) {
                 id='price'
                 inputMode='numeric'
                 value={price}
+                disabled={variants.length > 0}
                 onChange={(event) => setPrice(event.target.value)}
               />
             </div>
@@ -244,6 +292,7 @@ export function ProductFormDialog({ product, onClose, onSaved }: Props) {
                 id='stock'
                 inputMode='numeric'
                 value={stock}
+                disabled={variants.length > 0}
                 onChange={(event) => setStock(event.target.value)}
               />
             </div>
@@ -256,6 +305,7 @@ export function ProductFormDialog({ product, onClose, onSaved }: Props) {
                 id='weight'
                 inputMode='numeric'
                 value={weight}
+                disabled={variants.length > 0}
                 onChange={(event) => setWeight(event.target.value)}
               />
             </div>
@@ -265,6 +315,7 @@ export function ProductFormDialog({ product, onClose, onSaved }: Props) {
                 id='cost'
                 inputMode='numeric'
                 value={cost}
+                disabled={variants.length > 0}
                 onChange={(event) => setCost(event.target.value)}
                 placeholder='65000'
               />
@@ -272,6 +323,119 @@ export function ProductFormDialog({ product, onClose, onSaved }: Props) {
                 Private to the dashboard; never sent to the storefront.
               </p>
             </div>
+          </div>
+
+          <div className='grid gap-2'>
+            <div className='flex items-center justify-between gap-3'>
+              <div>
+                <Label>Variants / sizes</Label>
+                <p className='text-xs text-muted-foreground'>
+                  Add 30 ml, 50 ml, 100 ml with their own price, stock, weight
+                  and HPP. Base fields above are derived.
+                </p>
+              </div>
+              <Button
+                type='button'
+                size='sm'
+                variant='outline'
+                onClick={() =>
+                  setVariants((current) => [
+                    ...current,
+                    {
+                      id: 0,
+                      name: '',
+                      price: 0,
+                      stock: 0,
+                      weight_gram: 1,
+                      cost_price: 0,
+                      is_available: true,
+                      sort_order: current.length,
+                    },
+                  ])
+                }
+              >
+                <Plus className='size-4' />
+                Add size
+              </Button>
+            </div>
+            {variants.length === 0 ? (
+              <p className='text-xs text-muted-foreground'>
+                No variants. This product is sold as one size.
+              </p>
+            ) : (
+              <div className='grid gap-3'>
+                {variants.map((variant, index) => (
+                  <div
+                    key={variant.id || `new-${index}`}
+                    className='grid gap-2 rounded-md border p-3'
+                  >
+                    <div className='flex gap-2'>
+                      <Input
+                        value={variant.name}
+                        placeholder='30 ml'
+                        onChange={(event) =>
+                          setVariants((current) =>
+                            current.map((item, itemIndex) =>
+                              itemIndex === index
+                                ? { ...item, name: event.target.value }
+                                : item
+                            )
+                          )
+                        }
+                      />
+                      <Button
+                        type='button'
+                        size='icon'
+                        variant='ghost'
+                        aria-label={`Remove ${variant.name || `variant ${index + 1}`}`}
+                        onClick={() =>
+                          setVariants((current) =>
+                            current.filter(
+                              (_, itemIndex) => itemIndex !== index
+                            )
+                          )
+                        }
+                      >
+                        <Trash2 className='size-4' />
+                      </Button>
+                    </div>
+                    <div className='grid grid-cols-2 gap-2 sm:grid-cols-4'>
+                      {(
+                        [
+                          ['price', 'Price'],
+                          ['stock', 'Stock'],
+                          ['weight_gram', 'Weight (g)'],
+                          ['cost_price', 'HPP'],
+                        ] as const
+                      ).map(([field, label]) => (
+                        <div key={field} className='grid gap-1'>
+                          <Label className='text-[11px] text-muted-foreground'>
+                            {label}
+                          </Label>
+                          <Input
+                            inputMode='numeric'
+                            value={String(variant[field] ?? 0)}
+                            onChange={(event) =>
+                              setVariants((current) =>
+                                current.map((item, itemIndex) =>
+                                  itemIndex === index
+                                    ? {
+                                        ...item,
+                                        [field]:
+                                          Number(event.target.value) || 0,
+                                      }
+                                    : item
+                                )
+                              )
+                            }
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           <div className='grid gap-2'>

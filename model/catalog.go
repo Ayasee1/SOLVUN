@@ -21,6 +21,24 @@ type CategoryInput struct {
 	SortOrder int    `json:"sort_order"`
 }
 
+// ProductVariant is one size/volume of a product. Price, stock, weight and HPP
+// belong to the variant; the parent product's fields are the fallback for
+// products without variants and the derived "from" values when variants exist.
+type ProductVariant struct {
+	ID          int64     `json:"id"`
+	ProductID   int       `json:"product_id,omitempty"`
+	Name        string    `json:"name"`
+	SKU         string    `json:"sku,omitempty"`
+	Price       int       `json:"price"`
+	Stock       int       `json:"stock"`
+	WeightGram  int       `json:"weight_gram"`
+	CostPrice   int       `json:"cost_price,omitempty"`
+	IsAvailable bool      `json:"is_available"`
+	SortOrder   int       `json:"sort_order"`
+	CreatedAt   time.Time `json:"created_at,omitempty"`
+	UpdatedAt   time.Time `json:"updated_at,omitempty"`
+}
+
 type Product struct {
 	ID          int      `json:"id"`
 	Name        string   `json:"name"`
@@ -36,35 +54,38 @@ type Product struct {
 	CostPrice int `json:"cost_price,omitempty"`
 	// Categories is the many-to-many classification used by the storefront
 	// filter and, later, by category-aware shipping conditions.
-	Categories []Category `json:"categories,omitempty"`
-	UpdatedAt  time.Time  `json:"updated_at"`
+	Categories []Category       `json:"categories,omitempty"`
+	Variants   []ProductVariant `json:"variants,omitempty"`
+	UpdatedAt  time.Time        `json:"updated_at"`
 }
 
 // ProductInput is the input for creating a product from the dashboard.
 type ProductInput struct {
-	Name        string   `json:"name"`
-	Description string   `json:"description"`
-	Images      []string `json:"images"`
-	Price       int      `json:"price"`
-	Stock       int      `json:"stock"`
-	IsAvailable *bool    `json:"is_available"`
-	WeightGram  int      `json:"weight_gram"`
-	CostPrice   int      `json:"cost_price"`
-	CategoryIDs []int64  `json:"category_ids,omitempty"`
+	Name        string           `json:"name"`
+	Description string           `json:"description"`
+	Images      []string         `json:"images"`
+	Price       int              `json:"price"`
+	Stock       int              `json:"stock"`
+	IsAvailable *bool            `json:"is_available"`
+	WeightGram  int              `json:"weight_gram"`
+	CostPrice   int              `json:"cost_price"`
+	CategoryIDs []int64          `json:"category_ids,omitempty"`
+	Variants    []ProductVariant `json:"variants,omitempty"`
 }
 
 // ProductUpdate is the (partial) input for updating a product.
 // Pointer fields let us tell "not provided" apart from a zero value.
 type ProductUpdate struct {
-	Name        *string   `json:"name"`
-	Description *string   `json:"description"`
-	Images      *[]string `json:"images"`
-	Price       *int      `json:"price"`
-	Stock       *int      `json:"stock"`
-	IsAvailable *bool     `json:"is_available"`
-	WeightGram  *int      `json:"weight_gram"`
-	CostPrice   *int      `json:"cost_price"`
-	CategoryIDs *[]int64  `json:"category_ids,omitempty"`
+	Name        *string           `json:"name"`
+	Description *string           `json:"description"`
+	Images      *[]string         `json:"images"`
+	Price       *int              `json:"price"`
+	Stock       *int              `json:"stock"`
+	IsAvailable *bool             `json:"is_available"`
+	WeightGram  *int              `json:"weight_gram"`
+	CostPrice   *int              `json:"cost_price"`
+	CategoryIDs *[]int64          `json:"category_ids,omitempty"`
+	Variants    *[]ProductVariant `json:"variants,omitempty"`
 }
 
 type Catalog struct {

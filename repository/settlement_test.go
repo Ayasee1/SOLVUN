@@ -47,7 +47,7 @@ func paymentInfo() model.PaymentInfo {
 func TestSettlePaidPendingOrder(t *testing.T) {
 	products, orders, order := newSettleTestRepos(t)
 
-	settled, outcome, err := orders.SettlePaid(order.ID, model.OrderStatusPending, paymentInfo(), map[int]int{1: 2}, false)
+	settled, outcome, err := orders.SettlePaid(order.ID, model.OrderStatusPending, paymentInfo(), StockRequest{Products: map[int]int{1: 2}}, false)
 	if err != nil {
 		t.Fatalf("settle: %v", err)
 	}
@@ -78,7 +78,7 @@ func TestSettlePaidLatePaymentReservesStock(t *testing.T) {
 		t.Fatalf("release: %v", err)
 	}
 
-	_, outcome, err := orders.SettlePaid(order.ID, model.OrderStatusExpired, paymentInfo(), map[int]int{1: 2}, true)
+	_, outcome, err := orders.SettlePaid(order.ID, model.OrderStatusExpired, paymentInfo(), StockRequest{Products: map[int]int{1: 2}}, true)
 	if err != nil {
 		t.Fatalf("settle: %v", err)
 	}
@@ -101,7 +101,7 @@ func TestSettlePaidWithoutStockNeedsRefund(t *testing.T) {
 		t.Fatalf("consume stock: %v", err)
 	}
 
-	settled, outcome, err := orders.SettlePaid(order.ID, model.OrderStatusExpired, paymentInfo(), map[int]int{1: 2}, true)
+	settled, outcome, err := orders.SettlePaid(order.ID, model.OrderStatusExpired, paymentInfo(), StockRequest{Products: map[int]int{1: 2}}, true)
 	if err != nil {
 		t.Fatalf("settle: %v", err)
 	}
@@ -123,7 +123,7 @@ func TestSettlePaidNotClaimed(t *testing.T) {
 	products, orders, order := newSettleTestRepos(t)
 
 	// The order is pending, but the caller thinks it is expired.
-	settled, outcome, err := orders.SettlePaid(order.ID, model.OrderStatusExpired, paymentInfo(), map[int]int{1: 2}, true)
+	settled, outcome, err := orders.SettlePaid(order.ID, model.OrderStatusExpired, paymentInfo(), StockRequest{Products: map[int]int{1: 2}}, true)
 	if err != nil {
 		t.Fatalf("settle: %v", err)
 	}
@@ -159,7 +159,7 @@ func postgresSettleRepo(t *testing.T) (*pgxpool.Pool, *PostgresOrderRepository) 
 	if err := db.Migrate(context.Background(), pool); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
-	if _, err := pool.Exec(context.Background(), `TRUNCATE orders, product_categories, products, categories RESTART IDENTITY`); err != nil {
+	if _, err := pool.Exec(context.Background(), `TRUNCATE orders, product_categories, product_variants, products, categories RESTART IDENTITY`); err != nil {
 		t.Fatalf("truncate: %v", err)
 	}
 	if _, err := pool.Exec(context.Background(), `
@@ -220,7 +220,7 @@ func TestPostgresSettlePaidClaimsOnce(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_, outcome, err := repo.SettlePaid(order.ID, model.OrderStatusExpired, paymentInfo(), map[int]int{1: 2}, true)
+			_, outcome, err := repo.SettlePaid(order.ID, model.OrderStatusExpired, paymentInfo(), StockRequest{Products: map[int]int{1: 2}}, true)
 			if err != nil {
 				t.Errorf("settle: %v", err)
 				return
@@ -254,7 +254,7 @@ func TestPostgresSettlePaidNeedsRefundLeavesStockUntouched(t *testing.T) {
 	order := seedPostgresOrder(t, repo, model.OrderStatusExpired,
 		[]model.Item{{ID: 1, Qty: 2}, {ID: 2, Qty: 1}}, time.Minute)
 
-	settled, outcome, err := repo.SettlePaid(order.ID, model.OrderStatusExpired, paymentInfo(), map[int]int{1: 2, 2: 1}, true)
+	settled, outcome, err := repo.SettlePaid(order.ID, model.OrderStatusExpired, paymentInfo(), StockRequest{Products: map[int]int{1: 2, 2: 1}}, true)
 	if err != nil {
 		t.Fatalf("settle: %v", err)
 	}
@@ -280,7 +280,7 @@ func TestPostgresSettlePaidRejectsWrongStatus(t *testing.T) {
 	pool, repo := postgresSettleRepo(t)
 	order := seedPostgresOrder(t, repo, model.OrderStatusPending, []model.Item{{ID: 1, Qty: 2}}, time.Minute)
 
-	_, outcome, err := repo.SettlePaid(order.ID, model.OrderStatusExpired, paymentInfo(), map[int]int{1: 2}, true)
+	_, outcome, err := repo.SettlePaid(order.ID, model.OrderStatusExpired, paymentInfo(), StockRequest{Products: map[int]int{1: 2}}, true)
 	if err != nil {
 		t.Fatalf("settle: %v", err)
 	}

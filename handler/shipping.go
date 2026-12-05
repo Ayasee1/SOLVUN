@@ -40,8 +40,9 @@ type ratesRequest struct {
 	DestinationLat        float64 `json:"destination_lat"`
 	DestinationLon        float64 `json:"destination_lon"`
 	Items                 []struct {
-		ProductID int `json:"product_id"`
-		Qty       int `json:"qty"`
+		ProductID int   `json:"product_id"`
+		VariantID int64 `json:"variant_id"`
+		Qty       int   `json:"qty"`
 	} `json:"items"`
 }
 
@@ -94,13 +95,37 @@ func (h *ShippingHandler) Rates(c *fiber.Ctx) error {
 			})
 		}
 
-		weight += product.WeightGram * item.Qty
-		subtotal += product.Price * item.Qty
+		unitPrice := product.Price
+		unitWeight := product.WeightGram
+		itemName := product.Name
+		if len(product.Variants) > 0 {
+			if item.VariantID == 0 {
+				return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+					"error": fmt.Sprintf("Choose a size for %s", product.Name),
+				})
+			}
+			variant := findProductVariant(product, item.VariantID)
+			if variant == nil {
+				return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+					"error": fmt.Sprintf("Unknown size for %s", product.Name),
+				})
+			}
+			if !variant.IsAvailable || variant.Stock < item.Qty {
+				return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+					"error": fmt.Sprintf("%s is out of stock", variant.Name),
+				})
+			}
+			unitPrice = variant.Price
+			unitWeight = variant.WeightGram
+			itemName = product.Name + " · " + variant.Name
+		}
+		weight += unitWeight * item.Qty
+		subtotal += unitPrice * item.Qty
 		items = append(items, shipping.ShipmentItem{
-			Name:       product.Name,
-			Value:      product.Price,
+			Name:       itemName,
+			Value:      unitPrice,
 			Quantity:   item.Qty,
-			WeightGram: product.WeightGram,
+			WeightGram: unitWeight,
 		})
 	}
 

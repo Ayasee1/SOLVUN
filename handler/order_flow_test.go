@@ -174,14 +174,14 @@ type gatedProductRepo struct {
 	armed   atomic.Bool
 }
 
-func (r *gatedProductRepo) DecreaseStock(requested map[int]int) error {
+func (r *gatedProductRepo) DecreaseStockRequest(requested repository.StockRequest) error {
 	if r.armed.Load() {
 		r.once.Do(func() {
 			r.arrived <- struct{}{}
 			<-r.release
 		})
 	}
-	return r.MemoryProductRepository.DecreaseStock(requested)
+	return r.MemoryProductRepository.DecreaseStockRequest(requested)
 }
 
 func notifyBody(t *testing.T, app *fiber.App, body any) *http.Response {

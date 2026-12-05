@@ -22,6 +22,7 @@ function ProductDetail() {
   const [related, setRelated] = useState<Product[]>([])
   const [loading, setLoading] = useState(true)
   const [qty, setQty] = useState(1)
+  const [selectedVariantID, setSelectedVariantID] = useState<number | null>(null)
   const [active, setActive] = useState(0)
   const touchStart = useRef<number | null>(null)
 
@@ -33,11 +34,21 @@ function ProductDetail() {
     setRelated([])
     setQty(1)
     setActive(0)
+    setSelectedVariantID(null)
 
     fetchProduct(id)
       .then((value) => {
         setProduct(value)
-        track('product_view', { product_id: value.id, price: value.price })
+        const first =
+          value.variants?.find(
+            (variant) => variant.is_available && variant.stock > 0
+          ) ?? value.variants?.[0]
+        setSelectedVariantID(first?.id ?? null)
+        track('product_view', {
+          product_id: value.id,
+          price: first?.price ?? value.price,
+          variant_id: first?.id,
+        })
       })
       .catch((error: unknown) =>
         toast.error(error instanceof Error ? error.message : 'Product not found')
@@ -83,16 +94,34 @@ function ProductDetail() {
   }
 
   const current = product
-  const soldOut = current.stock <= 0
-  const lowStock = !soldOut && current.stock <= 5
+  const variants = current.variants ?? []
+  const hasVariants = variants.length > 0
+  const selectedVariant =
+    variants.find((item) => item.id === selectedVariantID) ?? variants[0]
+  const unitPrice = selectedVariant?.price ?? current.price
+  const unitStock = selectedVariant?.stock ?? current.stock
+  const unitWeight = selectedVariant?.weight_gram ?? current.weight_gram
+  const unitAvailable = selectedVariant
+    ? selectedVariant.is_available
+    : current.is_available
+  const soldOut = !unitAvailable || unitStock <= 0
+  const lowStock = !soldOut && unitStock <= 5
   const images = current.images ?? []
   const inCart =
-    items.find((item) => item.product_id === current.id)?.qty ?? 0
+    items.find(
+      (item) =>
+        item.product_id === current.id &&
+        (item.variant_id ?? 0) === (selectedVariant?.id ?? 0)
+    )?.qty ?? 0
   // Units this product can still add on top of what is already in the bag.
-  const available = Math.max(current.stock - inCart, 0)
+  const available = Math.max(unitStock - inCart, 0)
   const atMaximum = !soldOut && available === 0
 
   function addToBag(then?: '/cart' | '/checkout') {
+    if (hasVariants && !selectedVariant) {
+      toast.info('Choose a size first')
+      return
+    }
     if (available === 0) {
       toast.info(
         `${current.name} is already at the maximum available in your bag`
@@ -106,11 +135,13 @@ function ProductDetail() {
     const result = add(
       {
         product_id: current.id,
+        variant_id: selectedVariant?.id,
+        variant_name: selectedVariant?.name,
         name: current.name,
-        price: current.price,
-        weight_gram: current.weight_gram,
+        price: unitPrice,
+        weight_gram: unitWeight,
         image: current.images?.[0],
-        stock: current.stock,
+        stock: unitStock,
       },
       wanted
     )
@@ -121,7 +152,7 @@ function ProductDetail() {
     }
     if (result.added < qty) {
       toast.warning(
-        `Only ${current.stock} in stock — added ${result.added} to your bag`
+        `Only ${unitStock} in stock — added ${result.added} to your bag`
       )
     } else {
       toast.success(`${current.name} added to bag`)
@@ -228,8 +259,39 @@ function ProductDetail() {
             {current.name}
           </h1>
 
+          {hasVariants ? (
+            <div className='mt-4'>
+              <p className='text-background/50 text-[9px] tracking-[0.16em] uppercase'>
+                Size
+              </p>
+              <div className='mt-2 flex flex-wrap gap-2'>
+                {variants.map((variant) => {
+                  const activeVariant = variant.id === selectedVariant?.id
+                  const unavailable = !variant.is_available || variant.stock <= 0
+                  return (
+                    <button
+                      key={variant.id}
+                      type='button'
+                      disabled={unavailable}
+                      onClick={() => {
+                        setSelectedVariantID(variant.id)
+                        setQty(1)
+                      }}
+                      className={
+                        activeVariant
+                          ? 'bg-background text-foreground rounded-none px-3 py-2 text-[10px] tracking-[0.14em] uppercase'
+                          : 'border-background/25 text-background/70 hover:text-background rounded-none border px-3 py-2 text-[10px] tracking-[0.14em] uppercase transition-colors disabled:cursor-not-allowed disabled:opacity-30'
+                      }
+                    >
+                      {variant.name}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          ) : null}
           <p className='mt-4 text-sm tabular-nums'>
-            {formatRupiah(current.price)}
+            {formatRupiah(unitPrice)}
           </p>
           {current.categories?.length ? (
             <div className='mt-3 flex flex-wrap gap-2'>

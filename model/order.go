@@ -10,11 +10,15 @@ import (
 
 // Item prices are integers in the smallest currency unit (IDR rupiah).
 type Item struct {
-	ID         int    `json:"id"`
-	NameItem   string `json:"name"`
-	Price      int    `json:"price"`
-	Qty        int    `json:"qty"`
-	TotalPrice int    `json:"total_price"`
+	ID        int   `json:"id"`
+	VariantID int64 `json:"variant_id,omitempty"`
+	// VariantName is snapshotted so an old order still explains which size was
+	// bought after the variant row changes or is deleted.
+	VariantName string `json:"variant_name,omitempty"`
+	NameItem    string `json:"name"`
+	Price       int    `json:"price"`
+	Qty         int    `json:"qty"`
+	TotalPrice  int    `json:"total_price"`
 	// WeightGram is snapshotted at checkout so the order can be shipped later
 	// without re-reading the product catalog.
 	WeightGram int `json:"weight_gram"`

@@ -46,6 +46,19 @@ export type Category = {
   product_count?: number
 }
 
+export type ProductVariant = {
+  id: number
+  product_id?: number
+  name: string
+  sku?: string
+  price: number
+  stock: number
+  weight_gram: number
+  cost_price?: number
+  is_available: boolean
+  sort_order: number
+}
+
 export type Product = {
   id: number
   name: string
@@ -56,6 +69,7 @@ export type Product = {
   is_available: boolean
   weight_gram: number
   categories?: Category[]
+  variants?: ProductVariant[]
 }
 
 export type ShippingRate = {
@@ -107,7 +121,7 @@ export function fetchShippingRates(payload: {
   destination_lat?: number
   destination_lon?: number
   session_id?: string
-  items: { product_id: number; qty: number }[]
+  items: { product_id: number; variant_id?: number; qty: number }[]
 }) {
   return api.post<{ weight_gram: number; rates: ShippingRate[] }>(
     '/shipping/rates',

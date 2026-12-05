@@ -19,6 +19,8 @@ import { track } from '@/lib/analytics'
 
 export type CartItem = {
   product_id: number
+  variant_id?: number
+  variant_name?: string
   name: string
   price: number
   qty: number
@@ -46,9 +48,9 @@ type CartValue = {
   count: number
   subtotal: number
   add: (item: Omit<CartItem, 'qty'>, qty?: number) => AddResult
-  setQty: (productId: number, qty: number) => void
+  setQty: (productId: number, variantId: number, qty: number) => void
   syncStock: (products: StockSnapshot[]) => StockSyncResult
-  remove: (productId: number) => void
+  remove: (productId: number, variantId: number) => void
   clear: () => void
 }
 
@@ -85,8 +87,11 @@ export function CartProvider({ children }: { children: ReactNode }) {
 
   const add = useCallback((item: Omit<CartItem, 'qty'>, qty = 1): AddResult => {
     const stock = normalizeStock(item.stock)
+    const variantID = item.variant_id ?? 0
     const existing = itemsRef.current.find(
-      (line) => line.product_id === item.product_id
+      (line) =>
+        line.product_id === item.product_id &&
+        (line.variant_id ?? 0) === variantID
     )
     const inCart = existing?.qty ?? 0
     const added = Math.min(
@@ -106,9 +111,12 @@ export function CartProvider({ children }: { children: ReactNode }) {
     return { added, inCart: inCart + added, stock }
   }, [])
 
-  const setQty = useCallback((productId: number, qty: number) => {
-    setItems((current) => setLineQty(current, productId, qty))
-  }, [])
+  const setQty = useCallback(
+    (productId: number, variantId: number, qty: number) => {
+      setItems((current) => setLineQty(current, productId, variantId, qty))
+    },
+    []
+  )
 
   const syncStock = useCallback((products: StockSnapshot[]): StockSyncResult => {
     const result = syncCartStock(itemsRef.current, products)
@@ -122,9 +130,13 @@ export function CartProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
-  const remove = useCallback((productId: number) => {
+  const remove = useCallback((productId: number, variantId: number) => {
     setItems((current) =>
-      current.filter((item) => item.product_id !== productId)
+      current.filter(
+        (item) =>
+          item.product_id !== productId ||
+          (item.variant_id ?? 0) !== (variantId ?? 0)
+      )
     )
   }, [])
 

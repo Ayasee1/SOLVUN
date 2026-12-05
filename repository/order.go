@@ -100,7 +100,7 @@ type OrderRepository interface {
 	// either paid with all of it reserved, or needs_refund with none of it
 	// touched. That is what keeps a crash from leaving a paid order without
 	// stock (or stock without a paid order).
-	SettlePaid(id uuid.UUID, from model.OrderStatus, info model.PaymentInfo, stock map[int]int, reserveStock bool) (*model.UserOrder, SettleOutcome, error)
+	SettlePaid(id uuid.UUID, from model.OrderStatus, info model.PaymentInfo, stock StockRequest, reserveStock bool) (*model.UserOrder, SettleOutcome, error)
 	// SetPaymentFee stores the gateway fee snapshot after settlement. Fee
 	// recording must never block a paid order, so callers log and continue.
 	SetPaymentFee(id uuid.UUID, fee int) error
@@ -408,7 +408,7 @@ func (r *MemoryOrderRepository) TransitionStatusWithPayment(id uuid.UUID, from, 
 // SettlePaid claims the order and then reserves the stock. The in-memory
 // version runs both steps under separate locks; only the Postgres version is a
 // single transaction, which is what production uses.
-func (r *MemoryOrderRepository) SettlePaid(id uuid.UUID, from model.OrderStatus, info model.PaymentInfo, stock map[int]int, reserveStock bool) (*model.UserOrder, SettleOutcome, error) {
+func (r *MemoryOrderRepository) SettlePaid(id uuid.UUID, from model.OrderStatus, info model.PaymentInfo, stock StockRequest, reserveStock bool) (*model.UserOrder, SettleOutcome, error) {
 	order, confirmed, err := r.TransitionStatusWithPayment(id, from, model.OrderStatusPaid, info)
 	if err != nil {
 		return nil, "", err
@@ -423,7 +423,7 @@ func (r *MemoryOrderRepository) SettlePaid(id uuid.UUID, from model.OrderStatus,
 		return nil, "", errors.New("memory settlement requires a product repository")
 	}
 
-	if err := r.products.DecreaseStock(stock); err != nil {
+	if err := r.products.DecreaseStockRequest(stock); err != nil {
 		updated, _, terr := r.TransitionStatusWithPayment(id, model.OrderStatusPaid, model.OrderStatusNeedsRefund, info)
 		if terr != nil {
 			return nil, "", terr
