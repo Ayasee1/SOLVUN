@@ -68,6 +68,9 @@ function CartPage() {
         } else if (result.adjusted > 0) {
           stockNoticeShown.current = true
           toast.info('Some quantities were reduced to the available stock')
+        } else if (result.repriced > 0) {
+          stockNoticeShown.current = true
+          toast.info('Prices were updated to the current catalogue')
         }
       })
       .catch(() => {
