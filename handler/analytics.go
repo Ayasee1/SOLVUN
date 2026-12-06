@@ -224,3 +224,26 @@ func (h *AnalyticsHandler) Products(c *fiber.Ctx) error {
 	report.Days = days
 	return c.JSON(report)
 }
+
+// ProductFunnel breaks the browser funnel down by product. Views and adds are
+// unique sessions per product; paid numbers come from orders. Checkout started
+// stays session-level and is not attributed here.
+func (h *AnalyticsHandler) ProductFunnel(c *fiber.Ctx) error {
+	days, _ := strconv.Atoi(c.Query("days", "30"))
+	if days < 1 {
+		days = 1
+	}
+	if days > 365 {
+		days = 365
+	}
+	since := time.Now().UTC().AddDate(0, 0, -days)
+	report, err := h.repo.ProductFunnel(since)
+	if err != nil {
+		log.Printf("product funnel failed: %v", err)
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+			"error": "Failed to load product funnel",
+		})
+	}
+	report.Days = days
+	return c.JSON(report)
+}

@@ -167,3 +167,27 @@ type ProductPerformanceReport struct {
 	Days     int                  `json:"days"`
 	Products []ProductPerformance `json:"products"`
 }
+
+// ProductFunnel is one product's slice of the store funnel. Views and Added
+// count unique browser sessions that carried a product id; PaidOrders, Units,
+// and Revenue come from paid orders. Checkout started is session-level and is
+// intentionally not attributed to a product.
+type ProductFunnel struct {
+	ProductID  int    `json:"product_id"`
+	Name       string `json:"name"`
+	Views      int    `json:"views"`
+	Added      int    `json:"added"`
+	PaidOrders int    `json:"paid_orders"`
+	Units      int    `json:"units"`
+	Revenue    int    `json:"revenue"`
+}
+
+// ProductFunnelReport is the admin read model for "which product?".
+// UnattributedViews and UnattributedAdds count sessions whose events had no
+// product id, so the table never silently loses traffic.
+type ProductFunnelReport struct {
+	Days              int             `json:"days"`
+	Products          []ProductFunnel `json:"products"`
+	UnattributedViews int             `json:"unattributed_views"`
+	UnattributedAdds  int             `json:"unattributed_adds"`
+}

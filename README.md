@@ -321,6 +321,7 @@ Admin, all requiring a session:
 | `GET` | `/admin/analytics/shipping` | shipping economics by courier and zone |
 | `GET` | `/admin/analytics/shipping-model` | expected provider cost by zone and weight band |
 | `GET` | `/admin/analytics/products` | paid sales by product and by size, with HPP coverage |
+| `GET` | `/admin/analytics/funnel` | unique sessions per product, matched to paid orders |
 | `GET`/`POST` | `/admin/experiments` | list/create experiments |
 | `PATCH` | `/admin/experiments/:key` | start/stop/draft an experiment |
 | `GET` | `/admin/experiments/:key/report` | per-variant CM and SRM check |
@@ -480,6 +481,9 @@ The dashboard's **Insights** page shows the last 30 days:
   provider fee, and provider-fee difference;
 - COGS coverage: how many paid order lines actually have a cost price, so a
   blank HPP cannot silently inflate CM;
+- product-level funnel: unique sessions that viewed and added each product,
+  matched to paid orders, units, and item revenue (checkout started stays
+  session-level and is not attributed per product);
 - shipping economics for the last 90 days by courier and by destination zone
   (first two postal-code digits): paid orders, charged shipping, subsidy,
   provider fee, net shipping, and how many orders have a recorded fee;
