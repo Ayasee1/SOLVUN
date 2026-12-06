@@ -31,7 +31,7 @@ function RootLayout() {
           <Outlet />
         </div>
 
-        {!enclosed && !isHome && (
+        {!enclosed && (
           <footer className='bg-foreground text-background mt-auto'>
             <div className='mx-auto max-w-6xl px-4 pt-14 pb-8'>
               <div className='text-background/40 flex items-end justify-between text-[9px] tracking-[0.18em] uppercase'>

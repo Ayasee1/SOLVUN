@@ -73,9 +73,6 @@ function Home() {
             <a href='/track' className='hover:opacity-70'>
               Track order
             </a>
-            <Link to='/contact' className='hover:opacity-70'>
-              Contact
-            </Link>
           </div>
         </nav>
 
