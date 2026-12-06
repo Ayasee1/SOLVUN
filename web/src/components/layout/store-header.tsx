@@ -45,14 +45,14 @@ export function StoreHeader() {
 
   return (
     <header className='bg-foreground text-background sticky top-0 z-40 border-b border-background/10'>
-      <div className='mx-auto grid h-16 max-w-6xl grid-cols-[1fr_auto_1fr] items-center px-4'>
-        <div className='justify-self-start'>
+      <div className='mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4'>
+        <div className='shrink-0'>
           <StoreLogo />
         </div>
 
         <nav
           aria-label='Main'
-          className='flex items-center gap-7 justify-self-center text-[10px] tracking-[0.16em] uppercase'
+          className='flex min-w-0 flex-1 items-center justify-center gap-4 text-[10px] tracking-[0.16em] uppercase sm:gap-7'
         >
           <Link
             to='/shop'
@@ -77,7 +77,7 @@ export function StoreHeader() {
         <Link
           to='/cart'
           aria-label={`Cart, ${count} items`}
-          className='text-background/80 hover:text-background col-start-3 flex items-center gap-1.5 justify-self-end text-[10px] tracking-[0.16em] uppercase transition-colors'
+          className='text-background/80 hover:text-background flex shrink-0 items-center gap-1.5 text-[10px] tracking-[0.16em] uppercase transition-colors'
         >
           <ShoppingBag className='size-4' />
           <span className='hidden sm:inline'>Cart</span>
