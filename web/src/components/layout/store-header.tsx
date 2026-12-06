@@ -40,11 +40,17 @@ export function CheckoutHeader() {
   )
 }
 
-export function StoreHeader() {
+export function StoreHeader({ overlay = false }: { overlay?: boolean }) {
   const { count } = useCart()
 
   return (
-    <header className='bg-foreground text-background sticky top-0 z-40 border-b border-background/10'>
+    <header
+      className={
+        overlay
+          ? 'text-background absolute inset-x-0 top-0 z-40 bg-gradient-to-b from-black/70 via-black/20 to-transparent'
+          : 'bg-foreground text-background sticky top-0 z-40 border-b border-background/10'
+      }
+    >
       <div className='mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4'>
         <div className='shrink-0'>
           <StoreLogo />
@@ -52,7 +58,7 @@ export function StoreHeader() {
 
         <nav
           aria-label='Main'
-          className='flex min-w-0 flex-1 items-center justify-center gap-4 text-[10px] tracking-[0.16em] uppercase sm:gap-7'
+          className={`${overlay ? 'hidden sm:flex' : 'flex'} min-w-0 flex-1 items-center justify-center gap-4 text-[10px] tracking-[0.16em] uppercase sm:gap-7`}
         >
           <Link
             to='/shop'

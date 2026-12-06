@@ -21,7 +21,11 @@ function RootLayout() {
   return (
     <CartProvider>
       <div className='bg-background text-foreground flex min-h-svh flex-col'>
-        {enclosed ? <CheckoutHeader /> : <StoreHeader />}
+        {enclosed ? (
+          <CheckoutHeader />
+        ) : (
+          <StoreHeader overlay={isHome} />
+        )}
 
         <div className='flex-1'>
           <Outlet />

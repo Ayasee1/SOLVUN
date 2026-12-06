@@ -43,7 +43,7 @@ function Home() {
 
   return (
     <main>
-      <section className='grain relative h-[calc(100svh-4rem)] min-h-[480px] overflow-hidden bg-black text-white'>
+      <section className='grain relative h-[100svh] min-h-[480px] overflow-hidden bg-black text-white'>
         {SLIDES.map((slide, index) => (
           <img
             key={slide.src}
@@ -58,7 +58,26 @@ function Home() {
           />
         ))}
 
-        <div className='absolute inset-0 bg-gradient-to-b from-transparent via-transparent to-black/70' />
+        <div className='absolute inset-0 bg-gradient-to-b from-black/50 via-transparent to-black/70' />
+
+        {/* Phones keep the menu over the campaign image, centred, instead of
+            putting it in a bar above the picture. */}
+        <nav
+          aria-label='Mobile'
+          className='absolute inset-x-0 top-[74%] z-10 flex -translate-y-1/2 justify-center sm:hidden'
+        >
+          <div className='flex items-center gap-7 rounded-full bg-black/35 px-6 py-3 text-[11px] tracking-[0.18em] text-white uppercase backdrop-blur-[2px] [text-shadow:0_1px_10px_rgba(0,0,0,0.6)]'>
+            <Link to='/shop' className='hover:opacity-70'>
+              Shop
+            </Link>
+            <a href='/track' className='hover:opacity-70'>
+              Track order
+            </a>
+            <Link to='/contact' className='hover:opacity-70'>
+              Contact
+            </Link>
+          </div>
+        </nav>
 
         <div className='animate-in fade-in slide-in-from-bottom-4 absolute inset-x-0 bottom-0 z-10 flex items-end justify-between p-4 pb-6 duration-700 sm:p-6'>
           <p className='flex items-center gap-2 text-[9px] tracking-[0.18em] text-white/70 uppercase'>
