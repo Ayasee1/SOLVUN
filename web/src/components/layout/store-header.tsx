@@ -66,6 +66,12 @@ export function StoreHeader() {
           >
             Track order
           </a>
+          <Link
+            to='/contact'
+            className='text-background/60 hover:text-background transition-colors'
+          >
+            Contact
+          </Link>
         </nav>
 
         <Link
