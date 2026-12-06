@@ -394,31 +394,35 @@ function ProductDetail() {
             You might also like
           </h2>
 
-          <div className='mt-6 grid gap-6 sm:grid-cols-3'>
+          <div
+            className={`mt-6 grid gap-6 ${
+              related.length === 2 ? 'sm:grid-cols-2' : 'sm:grid-cols-3'
+            }`}
+          >
             {related.map((item) => (
               <Link
                 key={item.id}
                 to='/product/$productId'
                 params={{ productId: String(item.id) }}
-                className='group block'
+                className='group flex h-full flex-col'
               >
-                <div className='bg-muted border-foreground/10 overflow-hidden border'>
+                <div className='bg-muted border-foreground/10 relative aspect-[2/3] overflow-hidden border'>
                   {item.images?.[0] ? (
                     <img
                       src={item.images[0]}
                       alt={item.name}
-                      className='h-auto w-full transition-transform duration-500 group-hover:scale-[1.02]'
+                      className='absolute inset-0 h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.02]'
                     />
                   ) : (
-                    <div className='grid aspect-[2/3] place-items-center'>
+                    <div className='grid h-full place-items-center'>
                       <ImageIcon className='text-muted-foreground size-8' />
                     </div>
                   )}
                 </div>
-                <h3 className='mt-3 font-editorial text-sm uppercase'>
+                <h3 className='mt-3 line-clamp-2 font-editorial text-sm uppercase'>
                   {item.name}
                 </h3>
-                <p className='text-muted-foreground mt-1 text-[10px] tabular-nums'>
+                <p className='text-muted-foreground mt-auto pt-1 text-[10px] tabular-nums'>
                   {formatRupiah(item.price)}
                 </p>
               </Link>
