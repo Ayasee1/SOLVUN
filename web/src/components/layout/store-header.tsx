@@ -68,16 +68,10 @@ export function StoreHeader({ overlay = false }: { overlay?: boolean }) {
           </Link>
           <a
             href='/track'
-            className='text-background/60 hover:text-background hidden transition-colors sm:inline'
+            className='text-background/60 hover:text-background transition-colors'
           >
             Track order
           </a>
-          <Link
-            to='/contact'
-            className='text-background/60 hover:text-background transition-colors'
-          >
-            Contact
-          </Link>
         </nav>
 
         <Link
