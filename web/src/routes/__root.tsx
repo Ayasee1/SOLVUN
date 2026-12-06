@@ -66,6 +66,26 @@ function RootLayout() {
                   >
                     Cart
                   </Link>
+                  <Link
+                    to='/contact'
+                    className='text-background/60 hover:text-background transition-colors'
+                  >
+                    Contact
+                  </Link>
+                  <a
+                    href='https://instagram.com/soulvuna'
+                    target='_blank'
+                    rel='noreferrer'
+                    className='text-background/60 hover:text-background transition-colors'
+                  >
+                    Instagram @soulvuna
+                  </a>
+                  <a
+                    href='mailto:halo@solvun.asia'
+                    className='text-background/60 hover:text-background transition-colors'
+                  >
+                    halo@solvun.asia
+                  </a>
                 </nav>
 
                 <p className='text-background/40 flex items-center gap-1.5'>
