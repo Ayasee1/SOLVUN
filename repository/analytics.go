@@ -25,6 +25,7 @@ type AnalyticsRepository interface {
 	ShippingEconomics(since time.Time) (model.ShippingEconomics, error)
 	ShippingCostModel(since time.Time) (model.ShippingCostModel, error)
 	ProductPerformance(since time.Time) (model.ProductPerformanceReport, error)
+	ProductFunnel(since time.Time) (model.ProductFunnelReport, error)
 	// PurgeBefore deletes events older than cutoff and reports how many rows
 	// were removed. The retention window is configuration, not user input.
 	PurgeBefore(cutoff time.Time) (int64, error)
@@ -105,6 +106,10 @@ func (r *MemoryAnalyticsRepository) ShippingCostModel(time.Time) (model.Shipping
 func (r *MemoryAnalyticsRepository) ProductPerformance(time.Time) (model.ProductPerformanceReport, error) {
 	// The memory repository is for development/tests and holds no orders.
 	return model.ProductPerformanceReport{Products: []model.ProductPerformance{}}, nil
+}
+
+func (r *MemoryAnalyticsRepository) ProductFunnel(time.Time) (model.ProductFunnelReport, error) {
+	return model.ProductFunnelReport{Products: []model.ProductFunnel{}}, nil
 }
 
 func (r *MemoryAnalyticsRepository) PurgeBefore(cutoff time.Time) (int64, error) {
@@ -517,6 +522,87 @@ func (r *PostgresAnalyticsRepository) ProductPerformance(since time.Time) (model
 		if err := orderRows.Err(); err != nil {
 			return model.ProductPerformanceReport{}, err
 		}
+	}
+	return report, nil
+}
+
+// ProductFunnel groups the browser funnel by the product id recorded on the
+// event, then merges paid orders by the same id. Events without a numeric
+// product id are counted separately instead of being dropped.
+func (r *PostgresAnalyticsRepository) ProductFunnel(since time.Time) (model.ProductFunnelReport, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), queryTimeout)
+	defer cancel()
+
+	report := model.ProductFunnelReport{Products: []model.ProductFunnel{}}
+	rows, err := r.pool.Query(ctx, `
+		WITH views AS (
+			SELECT (properties->>'product_id')::int AS product_id,
+			       count(DISTINCT session_id)::bigint AS sessions
+			FROM analytics_events
+			WHERE event = 'product_view' AND occurred_at >= $1
+				AND properties->>'product_id' ~ '^[0-9]+$'
+			GROUP BY 1
+		), adds AS (
+			SELECT (properties->>'product_id')::int AS product_id,
+			       count(DISTINCT session_id)::bigint AS sessions
+			FROM analytics_events
+			WHERE event = 'add_to_cart' AND occurred_at >= $1
+				AND properties->>'product_id' ~ '^[0-9]+$'
+			GROUP BY 1
+		), paid AS (
+			SELECT (item->>'id')::int AS product_id,
+			       count(DISTINCT o.id)::bigint AS orders,
+			       COALESCE(sum((item->>'qty')::int), 0)::bigint AS units,
+			       COALESCE(sum((item->>'price')::bigint * (item->>'qty')::int), 0)::bigint AS revenue
+			FROM orders o
+			CROSS JOIN LATERAL jsonb_array_elements(o.items) item
+			WHERE o.status = 'paid' AND o.created_at >= $1
+				AND item->>'id' ~ '^[0-9]+$'
+			GROUP BY 1
+		), ids AS (
+			SELECT product_id FROM views
+			UNION SELECT product_id FROM adds
+			UNION SELECT product_id FROM paid
+		)
+		SELECT i.product_id,
+		       COALESCE(p.name, '') AS name,
+		       COALESCE(v.sessions, 0)::bigint,
+		       COALESCE(a.sessions, 0)::bigint,
+		       COALESCE(pd.orders, 0)::bigint,
+		       COALESCE(pd.units, 0)::bigint,
+		       COALESCE(pd.revenue, 0)::bigint
+		FROM ids i
+		LEFT JOIN views v ON v.product_id = i.product_id
+		LEFT JOIN adds a ON a.product_id = i.product_id
+		LEFT JOIN paid pd ON pd.product_id = i.product_id
+		LEFT JOIN products p ON p.id = i.product_id
+		ORDER BY COALESCE(v.sessions, 0) DESC, COALESCE(pd.revenue, 0) DESC, i.product_id`, since)
+	if err != nil {
+		return model.ProductFunnelReport{}, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var row model.ProductFunnel
+		if err := rows.Scan(&row.ProductID, &row.Name, &row.Views, &row.Added,
+			&row.PaidOrders, &row.Units, &row.Revenue); err != nil {
+			return model.ProductFunnelReport{}, err
+		}
+		report.Products = append(report.Products, row)
+	}
+	if err := rows.Err(); err != nil {
+		return model.ProductFunnelReport{}, err
+	}
+
+	if err := r.pool.QueryRow(ctx, `
+		SELECT
+			(SELECT count(DISTINCT session_id) FROM analytics_events
+			 WHERE event = 'product_view' AND occurred_at >= $1
+			   AND NOT (properties ? 'product_id')),
+			(SELECT count(DISTINCT session_id) FROM analytics_events
+			 WHERE event = 'add_to_cart' AND occurred_at >= $1
+			   AND NOT (properties ? 'product_id'))`, since).
+		Scan(&report.UnattributedViews, &report.UnattributedAdds); err != nil {
+		return model.ProductFunnelReport{}, err
 	}
 	return report, nil
 }

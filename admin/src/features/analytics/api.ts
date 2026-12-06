@@ -63,6 +63,27 @@ export function fetchAnalytics(days = 30) {
   return api.get<AnalyticsSummary>(`/admin/analytics?days=${days}`)
 }
 
+export type ProductFunnelRow = {
+  product_id: number
+  name: string
+  views: number
+  added: number
+  paid_orders: number
+  units: number
+  revenue: number
+}
+
+export type ProductFunnelReport = {
+  days: number
+  products: ProductFunnelRow[]
+  unattributed_views: number
+  unattributed_adds: number
+}
+
+export function fetchProductFunnel(days = 30) {
+  return api.get<ProductFunnelReport>(`/admin/analytics/funnel?days=${days}`)
+}
+
 export function fetchShippingEconomics(days = 90) {
   return api.get<ShippingEconomics>(`/admin/analytics/shipping?days=${days}`)
 }

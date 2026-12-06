@@ -22,6 +22,7 @@ import { Search } from '@/components/search'
 import { ThemeSwitch } from '@/components/theme-switch'
 import {
   fetchAnalytics,
+  fetchProductFunnel,
   fetchProductPerformance,
   fetchShippingCostModel,
   fetchShippingEconomics,
@@ -255,10 +256,16 @@ export function Analytics() {
     queryFn: () => queryWithToast(() => fetchProductPerformance(90)),
     retry: false,
   })
+  const funnelQuery = useQuery({
+    queryKey: ['analytics', 'funnel', 30],
+    queryFn: () => queryWithToast(() => fetchProductFunnel(30)),
+    retry: false,
+  })
   const data = query.data
   const shipping = shippingQuery.data
   const model = modelQuery.data
   const products = productsQuery.data?.products ?? []
+  const funnel = funnelQuery.data
 
   const shippingRows =
     shippingMode === 'courier'
@@ -414,6 +421,88 @@ export function Analytics() {
                     These are independent counts, not a conversion funnel, until
                     new orders carry a session
                   </span>
+                ) : null}
+              </div>
+
+              <div className='mt-6'>
+                <div className='flex flex-wrap items-end justify-between gap-3'>
+                  <div>
+                    <h3 className='text-sm font-medium'>Which products</h3>
+                    <p className='mt-1 text-xs text-muted-foreground'>
+                      Unique sessions per product, matched to paid orders.
+                      Revenue is item value before shipping. Checkout started
+                      stays session-level, so it is not attributed here.
+                    </p>
+                  </div>
+                  <p className='text-xs text-muted-foreground'>
+                    Last {funnel?.days ?? 30} days
+                  </p>
+                </div>
+
+                <div className='mt-3 overflow-hidden rounded-xl border border-border/70'>
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Product</TableHead>
+                        <TableHead className='text-right'>Views</TableHead>
+                        <TableHead className='text-right'>Added</TableHead>
+                        <TableHead className='text-right'>View → add</TableHead>
+                        <TableHead className='text-right'>
+                          Paid orders
+                        </TableHead>
+                        <TableHead className='text-right'>Units</TableHead>
+                        <TableHead className='text-right'>Revenue</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {(funnel?.products ?? []).map((row) => (
+                        <TableRow key={row.product_id}>
+                          <TableCell className='font-medium'>
+                            {row.name || `Product #${row.product_id}`}
+                          </TableCell>
+                          <TableCell className='text-right tabular-nums'>
+                            {number.format(row.views)}
+                          </TableCell>
+                          <TableCell className='text-right tabular-nums'>
+                            {number.format(row.added)}
+                          </TableCell>
+                          <TableCell className='text-right tabular-nums'>
+                            {row.views > 0
+                              ? `${Math.round((row.added / row.views) * 100)}%`
+                              : '—'}
+                          </TableCell>
+                          <TableCell className='text-right tabular-nums'>
+                            {number.format(row.paid_orders)}
+                          </TableCell>
+                          <TableCell className='text-right tabular-nums'>
+                            {number.format(row.units)}
+                          </TableCell>
+                          <TableCell className='text-right tabular-nums'>
+                            {rupiah.format(row.revenue)}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                      {(funnel?.products ?? []).length === 0 ? (
+                        <TableRow>
+                          <TableCell
+                            colSpan={7}
+                            className='py-6 text-center text-sm text-muted-foreground'
+                          >
+                            No product-attributed sessions yet.
+                          </TableCell>
+                        </TableRow>
+                      ) : null}
+                    </TableBody>
+                  </Table>
+                </div>
+                {funnel &&
+                (funnel.unattributed_views > 0 ||
+                  funnel.unattributed_adds > 0) ? (
+                  <p className='mt-2 text-xs text-muted-foreground'>
+                    {number.format(funnel.unattributed_views)} view and{' '}
+                    {number.format(funnel.unattributed_adds)} add-to-cart
+                    sessions carried no product id and are not in this table.
+                  </p>
                 ) : null}
               </div>
             </section>

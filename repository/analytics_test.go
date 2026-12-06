@@ -453,3 +453,71 @@ func TestPostgresProductPerformanceGroupsVariants(t *testing.T) {
 		t.Errorf("product without variants = %+v", tote)
 	}
 }
+
+func TestPostgresProductFunnel(t *testing.T) {
+	pool, orders := postgresSettleRepo(t)
+	ctx := context.Background()
+	if _, err := pool.Exec(ctx, `TRUNCATE analytics_events`); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	analytics := NewPostgresAnalyticsRepository(pool)
+
+	events := []model.AnalyticsEvent{
+		{OccurredAt: now, Event: "product_view", SessionID: "s1", Properties: map[string]any{"product_id": 1}},
+		{OccurredAt: now, Event: "product_view", SessionID: "s2", Properties: map[string]any{"product_id": 1}},
+		{OccurredAt: now, Event: "product_view", SessionID: "s3", Properties: map[string]any{"product_id": 2}},
+		{OccurredAt: now, Event: "product_view", SessionID: "s4"},
+		{OccurredAt: now, Event: "add_to_cart", SessionID: "s1", Properties: map[string]any{"product_id": 1}},
+		{OccurredAt: now, Event: "add_to_cart", SessionID: "s5", Properties: map[string]any{"product_id": 1}},
+		{OccurredAt: now, Event: "add_to_cart", SessionID: "s6", Properties: map[string]any{"product_id": 2}},
+		{OccurredAt: now, Event: "add_to_cart", SessionID: "s7"},
+	}
+	for _, event := range events {
+		if err := analytics.Record(event); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	paid := model.UserOrder{
+		ID:        uuid.New(),
+		Username:  "Funnel",
+		Status:    model.OrderStatusPaid,
+		CreatedAt: now,
+		Address:   model.Address{City: "Bandung", State: "Jawa Barat", ZipCode: "40123"},
+		OrderItem: []model.Item{
+			{ID: 1, NameItem: "A", Price: 1000, Qty: 2, TotalPrice: 2000, CostPrice: 500},
+			{ID: 2, NameItem: "B", Price: 500, Qty: 1, TotalPrice: 500, CostPrice: 0},
+			{ID: 3, NameItem: "C", Price: 700, Qty: 1, TotalPrice: 700, CostPrice: 0},
+		},
+	}
+	if err := orders.Save(paid); err != nil {
+		t.Fatal(err)
+	}
+
+	report, err := analytics.ProductFunnel(now.Add(-time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(report.Products) != 3 {
+		t.Fatalf("products = %+v", report.Products)
+	}
+	first := report.Products[0]
+	if first.ProductID != 1 || first.Views != 2 || first.Added != 2 {
+		t.Errorf("top product = %+v", first)
+	}
+	if first.PaidOrders != 1 || first.Units != 2 || first.Revenue != 2000 {
+		t.Errorf("paid numbers = %+v", first)
+	}
+	second := report.Products[1]
+	if second.ProductID != 2 || second.Views != 1 || second.Added != 1 {
+		t.Errorf("second product = %+v", second)
+	}
+	third := report.Products[2]
+	if third.ProductID != 3 || third.Views != 0 || third.PaidOrders != 1 {
+		t.Errorf("paid-only product = %+v", third)
+	}
+	if report.UnattributedViews != 1 || report.UnattributedAdds != 1 {
+		t.Errorf("unattributed = %d/%d, want 1/1", report.UnattributedViews, report.UnattributedAdds)
+	}
+}
